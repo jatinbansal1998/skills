@@ -8,6 +8,7 @@ Agent skills for Claude Code, Codex and other agents that read `SKILL.md`.
 | [`pr-review-guide`](pr-review-guide/SKILL.md) | Brief you on a PR you must review without knowing the project: the problem, requirements traced to code, before/after flow, then one change at a time. |
 | [`sudo-handoff`](sudo-handoff/SKILL.md) | Run root-only commands without giving the agent sudo: it writes a script, you run one line, it reads the output. |
 | [`doc-style`](doc-style/SKILL.md) | Write and revise docs tersely: short sentences, nothing said twice, every term defined, only known facts. |
+| [`requirements-doc`](requirements-doc/SKILL.md) | Write an early product requirements and phase-planning doc: what each phase delivers, no design. |
 | [`agent-retrospective`](agent-retrospective/SKILL.md) | Review recent agent sessions for repeated mistakes and propose rule, skill or tool fixes. |
 
 ## Install
