@@ -39,7 +39,7 @@ description: >-
   "north star"; "because", not "due to the fact that".
 - No padding phrases: "ensuring…", "not just X but Y", "it's worth noting".
 - Active voice. Name who does it.
-- One hedge at most. "May" is enough.
+- Don't stack softeners: "could potentially" becomes "may".
 - A bullet is one line where possible. A bullet that needs a paragraph is a section.
 - Table cells are fragments, not sentences.
 
