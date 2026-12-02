@@ -33,19 +33,28 @@ description: >-
 
 - Mostly under 15 words. None over 20. One idea each.
 - Lead each section with its point. Reasons follow.
-- Plain words: "use", not "leverage"; "because", not "due to the fact that".
+- Say what it does, with a mechanism or number: "export takes 4 s, was 40 s",
+  not "significantly faster".
+- Plain words: "use", not "leverage"; "is", not "serves as"; "main goal", not
+  "north star"; "because", not "due to the fact that".
+- No padding phrases: "ensuring…", "not just X but Y", "it's worth noting".
 - Active voice. Name who does it.
 - One hedge at most. "May" is enough.
 - A bullet is one line where possible. A bullet that needs a paragraph is a section.
 - Table cells are fragments, not sentences.
+
+## Headings and emphasis
+
+- Headings name what the section says ("Phase 1 ships export"), not "Overview"
+  or "Key insights". The headings alone should give the gist.
+- Bold only what a skimmer must not miss.
 
 ## Nothing twice
 
 - Each paragraph adds something no other paragraph, table or drawing says.
   If it adds nothing, delete it.
 - No pointer or recap lines: "see below", "as mentioned above", "in summary".
-- A drawing replaces prose rather than illustrating it. Use the same labels in
-  the drawing and the text.
+- A drawing replaces prose rather than illustrating it.
 
 ## Facts and terms
 
@@ -53,6 +62,8 @@ description: >-
 - A guess that matters: ask the user before writing it in. Label it if they agree.
 - Spell out every abbreviation and coined label at first use: "single sign-on (SSO)".
   Never invent shorthand like "Phase-1b" or "the sync" without saying what it is.
+- One name per thing, in text, tables and drawings. Don't rotate "user",
+  "customer" and "account holder"; readers take each for a different thing.
 - Self-contained. The reader follows the point without opening another doc.
   Cite a source; don't lean on a doc that may change.
 
