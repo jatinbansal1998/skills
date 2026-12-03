@@ -43,10 +43,26 @@ sketch illustrative. Screens: references/screenshots.md. Omit when output is unc
 <only when deploying needs more than a plain deploy (migration, config/env change, deploy order,
 feature flag, breaking change): steps in order and rollback, in a `> [!WARNING]` alert.>
 
-## Testing
+## What the tests cover
+<only when the PR adds or changes tests beyond renames or fixture updates: one row per behaviour,
+from what the assertions check, not what the test names claim. Append "(failed before)" to a Case
+only when this session saw its test fail without the fix.>
+
+| Case | Checks | Guards against |
+|---|---|---|
+| <input or condition> | <outcome the assertions check> | <bug or risk> |
+
+<"Not covered: …" only when a reviewer would expect a case no test checks: the case and why.>
+
+## How it was checked
 <what was actually run and its result; "not run" if nothing was>
 ```
 
+- Coverage rows describe behaviour, not methods:
+  ❌ `| testValidateZeroQty | passes | regression |`
+  ✅ `| Quantity is 0 (failed before) | Rejected with 400; broker never called | Zero-quantity orders reaching the broker |`
+- Over about 8 rows: keep the rows for the riskiest change in view and fold the rest into `<details><summary>N more cases</summary>`, a blank line, the table, a blank line, `</details>`; without the blank lines GitHub shows the table as raw text.
+- Tests-only PR: the coverage table carries the body, "Why" names the risk that had no test, and "Before and after" holds only coverage figures a tool reported (JaCoCo, coverage.py).
 - A repo PR template is the structure when one exists: fill these sections into its headings, tick only true checklist items.
 - Never paste customer data.
 - End with `Created with <model> in <harness>.`, using the model names the harness reports (subagents included), or only the harness if unknown. This line replaces a `Co-Authored-By` trailer: never add one.
@@ -74,4 +90,4 @@ feature flag, breaking change): steps in order and rollback, in a `> [!WARNING]`
 
 ## Updating an open PR
 
-The body describes the branch as it is now. After pushes that change what the PR does or how it was tested, rewrite the stale sections with `gh pr edit <pr-url> --body-file <file>`.
+The body describes the branch as it is now. After pushes that change what the PR does, what its tests cover or how it was checked, rewrite the stale sections with `gh pr edit <pr-url> --body-file <file>`.
