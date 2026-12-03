@@ -1,8 +1,9 @@
 # Raising a stack of PRs
 
-Last verified: 2026-11-05
+Last verified: 2026-12-03
 
-Uses the `gh stack` extension (`gh extension install github/gh-stack`, checked on v0.1.0).
+Uses the `gh stack` extension (`gh extension install github/gh-stack`, checked on v0.3.0;
+`gh extension upgrade stack` if older).
 Never push or open a PR for the big branch itself.
 
 1. Plan layers bottom to top, split by whole file, each passing checks on its own. Tell the
@@ -28,7 +29,10 @@ Never push or open a PR for the big branch itself.
    `gh pr edit <pr-url> --title "<title>" --body-file <file>`, opening with its place, e.g.
    `Part 2 of 3: builds on #171, followed by #173.` Watch each PR's checks.
 6. Base moved or a layer changed or merged: `gh stack sync` (`--prune` after a merge).
-   Conflict: `gh stack rebase`, then `gh stack sync`.
+   Conflict: `gh stack rebase`, resolve, `gh stack rebase --continue` (`--abort` restores every
+   branch), then `gh stack sync`. Sync stops without pushing when the stack on GitHub has
+   diverged from the local one, or when the old base never merged; ask the user, since
+   `--accept-base-change` drops that base's commits.
 
 If `gh stack` is unavailable or `submit` fails, tell the user and raise the same layers with
 `gh pr create --base <branch below>`, bottom first.

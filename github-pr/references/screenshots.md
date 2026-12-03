@@ -1,6 +1,6 @@
 # Screenshots in a PR
 
-Last verified: 2026-11-27
+Last verified: 2026-12-03
 
 Never attach customer data, private screens or credentials; uploaded asset URLs are shareable.
 
