@@ -4,7 +4,7 @@ Last verified: 2026-12-03
 
 Uses the `gh stack` extension (`gh extension install github/gh-stack`, checked on v0.3.0;
 `gh extension upgrade stack` if older).
-Never push or open a PR for the big branch itself.
+Never push or open a PR for the big branch itself; delete it only when the user says so.
 
 1. Plan layers bottom to top, split by whole file, each passing checks on its own. Tell the
    user the layers.
@@ -27,7 +27,7 @@ Never push or open a PR for the big branch itself.
    opens drafts.
 5. Give each PR (`gh stack view --json`) a real title and body with
    `gh pr edit <pr-url> --title "<title>" --body-file <file>`, opening with its place, e.g.
-   `Part 2 of 3: builds on #171, followed by #173.` Watch each PR's checks.
+   `Part 2 of 3: builds on #171, followed by #173.` Watch each PR's checks and review bots per SKILL.md steps 6–7.
 6. Base moved or a layer changed or merged: `gh stack sync` (`--prune` after a merge).
    Conflict: `gh stack rebase`, resolve, `gh stack rebase --continue` (`--abort` restores every
    branch), then `gh stack sync`. Sync stops without pushing when the stack on GitHub has

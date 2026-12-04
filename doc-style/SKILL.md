@@ -9,13 +9,17 @@ description: >-
 
 # Doc style
 
+Where the repo's own agent rules (AGENTS.md, CLAUDE.md) or doc style guide
+differ from this skill, they win.
+
 ## Workflow
 
 1. Settle scope from the request:
    - Who reads it, and how: on a call, async, or as reference.
    - The one decision or action it serves.
    - What belongs in another doc. Leave that out.
-2. Write with the rules below.
+2. Write with the rules below. If the user only asked to check or review a doc,
+   list each change by section instead of editing, and stop.
 3. Re-read the draft against each rule before handing it over. Count the words
    in any sentence that looks long; agents misjudge length.
 4. In chat, list each item you cut and why. Cut content may belong in another
@@ -60,12 +64,15 @@ description: >-
 
 - In a doc, only facts you have. Never fill a row or detail with "unknown", "TBD" or "assumed".
 - A guess that matters: ask the user before writing it in. Label it if they agree.
-- Spell out every abbreviation and coined label at first use: "single sign-on (SSO)".
-  Never invent shorthand like "Phase-1b" or "the sync" without saying what it is.
+- At first use, define each term outside the reader's field, spell out every
+  abbreviation and coined label ("single sign-on (SSO)"), and say what each
+  command does. Never invent shorthand like "Phase-1b" or "the sync" without
+  saying what it is.
 - One name per thing, in text, tables and drawings. Don't rotate "user",
   "customer" and "account holder"; readers take each for a different thing.
 - Self-contained. The reader follows the point without opening another doc.
-  Cite a source; don't lean on a doc that may change.
+  Cite the source of each measured number or live-system claim (the command,
+  dashboard or doc it came from); don't lean on a doc that may change.
 
 ## Revising
 

@@ -9,16 +9,18 @@ description: >-
 
 # Sudo handoff
 
-The agent cannot type a sudo password. Do not ask the user to run commands and
-paste output back. Write a script, hand over one line, read the result yourself.
+The agent cannot type a sudo password and never asks for it (no `sudo -S`).
+Do not ask the user to run commands and paste output back. Write a script,
+hand over one line, read the result yourself.
 
 ```bash
 sudo -n true 2>/dev/null && echo SUDO_OK || echo NO_SUDO
 ```
 
-If it prints `SUDO_OK`, sudo works without a password (a recent `sudo` in the same
-terminal, or a passwordless rule): run the commands yourself. If it prints
-`NO_SUDO`, use this flow.
+If it prints `SUDO_OK`, sudo works without a password (a recent `sudo` in the
+same terminal, or a passwordless rule): run read-only commands yourself, and a
+change only when the user asked for that change; otherwise propose it, with
+what it changes and how to undo it. If it prints `NO_SUDO`, use this flow.
 
 ## 1. Write the script
 
@@ -52,13 +54,23 @@ set -x
 - Diagnostics: no `set -e`. One failed probe should not hide the rest.
 - Changes: `set -euo pipefail` after `set -x`. Capture the state before, apply,
   capture the state after, in the same script. Prefer temporary changes (undone
-  by reboot) and write a `revert-<step>.sh` next to it.
+  by reboot) and write a `revert-<step>.sh` next to it. A file a repo installs (a
+  systemd unit, an `/etc` config) is changed in that repo and reinstalled by its
+  own install step, run as the user it normally runs as: the next install
+  overwrites a hand edit.
 - Proving an install: undo the change first, then let the installed thing redo
   it, so the output shows it working on its own.
 - No prompts. Output goes to a file, so a question would hang unseen. Pass `-y`
   (`apt-get install -y`) and give every command its input.
+- `pkill -f <pattern>` kills the script itself when the pattern matches its
+  command line (`sudo /tmp/<task>/<step>.sh`), and a bracketed `'[p]attern'`
+  does not help: use `systemctl`, or a pattern the task path cannot match.
 - The output file is read back into the transcript: keep secrets out of the
-  script and its output.
+  script and its output. Check only that one is set
+  (`test -s <file> && echo SET || echo EMPTY`, `grep -c '^PrivateKey' <file>`),
+  never `cat` a file holding
+  one. Pass a secret from a root-only file or stdin (`< <file>`), never as an
+  argument: `set -x` writes arguments to the output and `ps` shows them.
 
 ## 2. Hand it over
 

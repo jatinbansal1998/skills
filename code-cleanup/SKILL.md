@@ -121,7 +121,7 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
    one default, such as "Do 1–6?".
 4. **Ship** each picked item as its own PR in a stack, each with its own
    proof, through the github-pr skill from this repo
-   (`npx skills add jatinbansal1998/skills -s github-pr`). Without it: one
+   (`npx skills add jatinbansal1998/skills -g -s github-pr`). Without it: one
    branch per item, the first on the freshly fetched default branch (name
    it), each next one on the one below, opened ready for review with
    `gh pr create --base <branch below>`. Merge only when the user says so.

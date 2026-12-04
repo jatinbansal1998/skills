@@ -14,8 +14,11 @@ through live on a call. Design comes later and may change a lot.
 
 ## Workflow
 
-1. Load the `doc-style` skill. Its rules apply to every line; this skill adds
-   what the doc contains.
+1. Load the `doc-style` skill. If it is missing, ask to install it
+   (`npx skills add jatinbansal1998/skills -g -s doc-style`), then read
+   `~/.agents/skills/doc-style/SKILL.md` directly: a skill installed mid-session
+   may load only in the next one. Its rules apply to every line; this skill
+   adds what the doc contains.
 2. Collect the facts: teams, their existing systems, what each team needs. Ask
    the user about gaps instead of filling them.
 3. Copy [assets/template.md](assets/template.md) and fill it in.
@@ -27,8 +30,8 @@ through live on a call. Design comes later and may change a lot.
 - Product requirements only: what the product must do for users and the business.
 - Leave out how it is built or protected:
   - Components, services, storage, queues, schemas, APIs, contracts, SDKs.
-  - Formulas and algorithms. State the rule instead: "close just enough to get
-    back to target".
+  - Formulas and algorithms. State the rule instead: "reorder just enough
+    stock to get back to the target level".
   - Risk handling and resilience: stale or out-of-order data, retries, on-call
     paging, kill switches, shadow mode, audit trails, dashboards, latency
     targets, concurrency rules.
@@ -47,8 +50,8 @@ The template holds the sections in order. Rules for filling them:
   live. Reuse what teams already have.
 - **Phases:** at least three. Each says who it's for, what it must do, and what
   is explicitly not in it.
-- **Behaviour:** only where the user asks how something works (isolated vs cross
-  margin, say). Give the rules and a worked example, not formulas.
+- **Behaviour:** only where the user asks how something works (how a refund
+  splits across two payment methods, say). Give the rules and a worked example, not formulas.
 - **Points for discussion:** one row per open choice. Leave Decision empty for
   the meeting. Under the table, short reasoning per point. Add a worked
   comparison when numbers make the trade-off clear.
