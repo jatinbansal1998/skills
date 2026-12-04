@@ -78,11 +78,13 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
    it (or the first PR adds them). Anything wider is an architecture review
    (`improve-codebase-architecture` from mattpocock/skills), not this branch.
 4. **Delete** the leftovers in this branch (on the default branch, create a
-   branch first), one commit per item, once the **Unused** rules hold. If the
+   branch first), one commit per item, once the **Unused** rules hold (for a
+   collapsed layer: the **Proof** output is unchanged). If the
    user only asked to check, report them in the repo-mode **Menu** format
    instead, with the shrink-check result.
-5. **Prove** it (**Proof** below), then push. A branch without a PR gets one
-   as in Repo mode **Ship**.
+5. **Prove** it (**Proof** below), then push. A branch without a PR gets one,
+   ready for review (github-pr, or `gh pr create`); merge only when the user
+   says so.
 
 ## Repo mode
 
@@ -107,8 +109,8 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
      test fake counts as a second implementation only at an I/O edge tests
      cannot run for real (a broker, a remote API);
    - tests that test nothing: they pass when the behavior breaks, or exercise
-     only their own fixtures. Also tests that repeat another: break the
-     behavior, and if both go red, keep the more focused one;
+     only their own fixtures. Also a test whose every assertion another test
+     already makes: delete it, keep the other;
    - stale docs, comments that restate code, and config, CI or scripts for
      things that are gone.
 3. **Menu.** Numbered, ranked by lines saved against risk, each item with its
@@ -120,7 +122,8 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
 4. **Ship** each picked item as its own PR in a stack, each with its own
    proof, through the github-pr skill from this repo
    (`npx skills add jatinbansal1998/skills -s github-pr`). Without it: one
-   branch per item, each on the one below, opened ready for review with
+   branch per item, the first on the freshly fetched default branch (name
+   it), each next one on the one below, opened ready for review with
    `gh pr create --base <branch below>`. Merge only when the user says so.
 
 ## Unused
@@ -140,7 +143,7 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
 
 - **Before cutting, save what the code puts out**, then diff after: CLI
   `--help` and command output, the JSON of each read API route, generated
-  files and reports, screenshots of changed pages in light and dark. Each
+  files and reports, screenshots of pages the cut touches in light and dark. Each
   difference must be a removed dead path. Unit tests alone are not this proof.
   Keep the snapshots outside the repo (a clean build wipes ignored files).
   Capture only read-only output: ask before running anything that writes
