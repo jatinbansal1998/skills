@@ -7,6 +7,7 @@ network and no claude login, so CI runs it on every pull request.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -147,6 +148,21 @@ def check_file(skill: Path, path: Path, known: set[str]) -> list[Finding]:
     return found
 
 
+def check_plugin_manifest(repo: Path) -> list[Finding]:
+    """`skills list` groups a skill only when .claude-plugin/plugin.json lists its folder."""
+    manifest = repo / ".claude-plugin" / "plugin.json"
+    where = str(manifest.relative_to(repo))
+    if not manifest.exists():
+        return [Finding("ERROR", where, "missing: `skills list` shows these skills under General")]
+    listed = {path.removeprefix("./").rstrip("/") for path in json.loads(manifest.read_text()).get("skills", [])}
+    folders = {skill_md.parent.name for skill_md in repo.glob("*/SKILL.md")}
+    found = [Finding("ERROR", where, f"`{name}` is not in `skills`: `skills list` shows it under General")
+             for name in sorted(folders - listed)]
+    found += [Finding("ERROR", where, f"`skills` lists ./{name}, which has no SKILL.md")
+              for name in sorted(listed - folders)]
+    return found
+
+
 def lint() -> list[Finding]:
     known = known_skills()
     found: list[Finding] = []
@@ -164,6 +180,7 @@ def lint() -> list[Finding]:
             if not LAST_VERIFIED.search("\n".join(ref.read_text().splitlines()[:5])):
                 found.append(Finding("ERROR", str(ref.relative_to(REPO)),
                                      "no `Last verified: YYYY-MM-DD` in the first 5 lines"))
+    found += check_plugin_manifest(REPO)
     return found
 
 
