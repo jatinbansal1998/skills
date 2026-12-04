@@ -69,7 +69,11 @@ commit hash. If you find none, say so and list where you looked.
   runtime evidence covers its full cycle), the history explains why it is
   left over, and the defence found nothing. Delete it with only its own tests,
   fixtures and registrations, one commit per candidate.
-- **Used:** a check found a real use or a live reason. Name it.
+- **Used:** a check found a real use or a live reason. Name it. A use with a
+  known end (a migration window) is listed under **Keeps** with a dated
+  removal note to add, such as
+  `// Remove after 2027-03-01: v1 clients still call this.` Outside a check,
+  add the note in its own commit.
 - **Not proven:** nothing uses it in the code, but a check could not be
   finished. Keep it and add a tombstone: one dated log line in the repo's
   language that fires if the path runs, such as

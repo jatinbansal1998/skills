@@ -61,6 +61,7 @@ packages" in a library; `-test` adds test executables as roots.
 ./mvnw -B org.apache.maven.plugins:maven-pmd-plugin:3.28.0:check -Dpmd.failOnViolation=false -Dpmd.printFailingErrors=true
 ```
 
+- Use `mvn` where the repo has no `./mvnw` wrapper.
 - `dependency:analyze` lists every Spring Boot starter, JDBC driver and Flyway
   module as unused: they load by name at runtime, not by import. Only plain
   library jars are candidates. Its "Used undeclared" list is not cleanup.

@@ -10,7 +10,8 @@ disable-model-invocation: true
 
 Less code, same behavior. Every cut is either proven unused or proven
 equivalent; a cleanup never changes what the code does. If the user only asked
-to check or plan, list the cuts and stop.
+to check or plan, list the cuts and stop. Where the repo's own agent rules
+(AGENTS.md, CLAUDE.md) differ from this skill, they win.
 
 | Asked | Mode |
 |---|---|
@@ -42,6 +43,8 @@ to check or plan, list the cuts and stop.
      keys and dependencies nothing in the final code uses. Run the repo's
      dead-code finder ([references/tools.md](references/tools.md)) and keep
      findings in files the branch touched.
+   - Layers with one implementation the branch added (the **shallow layers**
+     rule in Repo mode, step 2).
    - Newly orphaned: code from before the branch whose last caller the branch
      removed. Only removed lines can orphan anything: if
      `git diff "$BASE"...HEAD | grep '^-[^-]'` shows no removed call, skip this.
@@ -51,14 +54,15 @@ to check or plan, list the cuts and stop.
      nobody asked for, comments that restate the code, tests of code that is
      gone.
 
-   Code the branch says a later PR wires in (in a commit message or the PR
-   body) is groundwork, not a leftover: list it under **Keeps**. Code only the
-   branch's own tests use, with no such note, is a leftover.
+   Code the branch says a later PR wires in or removes (in a commit message or
+   the PR body) is groundwork, not a leftover: list it under **Keeps**. Code
+   only the branch's own tests use, with no such note, is a leftover.
 3. **Shrink check**, when the change is over about 400 lines without tests,
    lockfiles and generated code (the github-pr skill's split size). Count lines
    per piece
    (`git diff --numstat "$BASE"...HEAD`) and look for a signal:
    - two mechanisms for one job;
+   - a third special case (a flag, `if` or `switch` case) on one path;
    - a piece that is mostly plumbing (new fields, wrappers, locks, caches) to
      move data to where it is needed, which means the data lives in the wrong
      place;
@@ -73,10 +77,14 @@ to check or plan, list the cuts and stop.
    modules the branch already changes, and only where integration or parity tests cover
    it (or the first PR adds them). Anything wider is an architecture review
    (`improve-codebase-architecture` from mattpocock/skills), not this branch.
-4. **Delete** the leftovers in this branch, one commit per item, once the
-   **Unused** rules hold. If the user only asked to check, report them in the
-   repo-mode **Menu** format instead, with the shrink-check result.
-5. **Prove** it (**Proof** below).
+4. **Delete** the leftovers in this branch (on the default branch, create a
+   branch first), one commit per item, once the **Unused** rules hold (for a
+   collapsed layer: the **Proof** output is unchanged). If the user only asked
+   to check, report them in the repo-mode **Menu** format instead, with the
+   shrink-check result.
+5. **Prove** it (**Proof** below), then push. A branch without a PR gets one,
+   ready for review (github-pr, or `gh pr create`); merge only when the user
+   says so.
 
 ## Repo mode
 
@@ -88,17 +96,21 @@ to check or plan, list the cuts and stop.
    git log --since=6.months --name-only --format= -- "$AREA" | sort | uniq -c | sort -rn | head -20
    ```
 
-2. **Audit read-only**, one subagent per angle in parallel. Each returns
-   `file:line`, the evidence, and the lines a cut removes:
+2. **Audit read-only**, one subagent per angle in parallel (one pass per angle
+   without subagents). Each returns `file:line`, the evidence (a command and
+   its output where one applies), and the lines a cut removes:
    - dead code and unused dependencies (finder first, then the **Unused** rules);
    - duplication, and hand-written versions of what the platform or an existing
      dependency already does; prove the swap with a one-line probe
      (`bun -e '<expr>'`, `python3 -c '<expr>'`, `echo '<expr>' | jshell -s -`)
      before proposing it;
-   - shallow layers: wrappers, single-implementation interfaces, pass-throughs,
-     options no caller passes;
+   - shallow layers: pass-throughs, options no caller passes, and any
+     interface, adapter, wrapper or config toggle with one implementation. A
+     test fake counts as a second implementation only at an I/O edge tests
+     cannot run for real (a broker, a remote API);
    - tests that test nothing: they pass when the behavior breaks, or exercise
-     only their own fixtures;
+     only their own fixtures. Also a test whose every assertion another test
+     already makes: delete it, keep the other;
    - stale docs, comments that restate code, and config, CI or scripts for
      things that are gone.
 3. **Menu.** Numbered, ranked by lines saved against risk, each item with its
@@ -107,8 +119,12 @@ to check or plan, list the cuts and stop.
    (say 50%) is out of reach, say so and say what is reachable. Add **Looks bad,
    keeps:** what you checked and decided to leave, with the reason. End with
    one default, such as "Do 1–6?".
-4. **Ship** each picked item as its own PR in a stack (the github-pr skill),
-   each with its own proof.
+4. **Ship** each picked item as its own PR in a stack, each with its own
+   proof, through the github-pr skill from this repo
+   (`npx skills add jatinbansal1998/skills -s github-pr`). Without it: one
+   branch per item, the first on the freshly fetched default branch (name
+   it), each next one on the one below, opened ready for review with
+   `gh pr create --base <branch below>`. Merge only when the user says so.
 
 ## Unused
 
@@ -127,17 +143,34 @@ to check or plan, list the cuts and stop.
 
 - **Before cutting, save what the code puts out**, then diff after: CLI
   `--help` and command output, the JSON of each read API route, generated
-  files and reports. Each difference must be a removed dead path.
+  files and reports, screenshots of pages the cut touches in light and dark.
+  Each difference must be a removed dead path. Unit tests alone are not this
+  proof.
+  Keep the snapshots outside the repo (a clean build wipes ignored files).
+  Capture only read-only output: ask before running anything that writes
+  data, sends messages, moves money or changes a live service. For output you
+  cannot capture before merge (a cron job, a webhook), say what stays
+  unproven.
 - **Run the repo's checks from a clean build.** Stale build output has given a
   false green.
-- **A cut that needs a test changed is a behavior change: put it back.** The
-  exception is a test of only the removed code, which goes with it.
+- **A cut that needs a test changed is a behavior change: put it back.** So
+  is one that needs an assertion relaxed, a retry, a longer timeout or a
+  skipped test to go green. The exception is a test of only the removed code,
+  which goes with it.
+- **A red check, local or in CI: run it on the base** (locally, or its latest
+  CI run). Red there too means pre-existing: say so and leave it. Red only
+  after the cut: finish the cut if the failure is its own leftover (an unused
+  import, a test of only the removed code); otherwise put the code back. A
+  flaky test is a defect to report, not a reason to re-run. Never hand back a
+  PR while its CI is pending; read each failure's log.
 - **A bug found while cleaning stays out of the cleanup diff.** A small,
   certain fix gets its own commit or PR in the stack; report it either way.
 - **After deleting, `git grep -n -i '<name>'`** across code, docs, config, CI
   and scripts. Nothing may still point at it.
 - **A fresh-context reviewer**, another model when one is available, reads the
   diff and names, for each deleted line, what it enforced and where that
-  behavior lives now.
+  behavior lives now. Its findings are claims: check each against the code
+  before acting on it.
 - **Report the net lines** from `git diff --shortstat` against the base (in a
-  check, the lines each cut would remove), and what was kept and why.
+  check, the lines each cut would remove), what was kept and why, and each
+  proof command with its output.
