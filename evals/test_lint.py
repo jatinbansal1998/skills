@@ -27,5 +27,26 @@ class MarkdownLinksTest(unittest.TestCase):
             )
 
 
+class PluginManifestTest(unittest.TestCase):
+    def test_every_skill_folder_is_listed_and_every_entry_exists(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("listed", "unlisted"):
+                (root / name).mkdir()
+                (root / name / "SKILL.md").write_text("---\nname: x\n---\n")
+            (root / ".claude-plugin").mkdir()
+            (root / ".claude-plugin" / "plugin.json").write_text(
+                '{"name": "x", "skills": ["./listed", "./gone"]}'
+            )
+            findings = lint.check_plugin_manifest(root)
+            self.assertEqual(
+                [finding.message for finding in findings],
+                [
+                    "`unlisted` is not in `skills`: `skills list` shows it under General",
+                    "`skills` lists ./gone, which has no SKILL.md",
+                ],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
