@@ -7,7 +7,7 @@ Never attach customer data, private screens or credentials; uploaded asset URLs 
 1. **Capture** before and after, outside Git, with the repo's own screenshot script if it has
    one, else the Playwright CLI (`playwright screenshot`): desktop light, desktop dark
    (`--color-scheme dark`) and phone (`--viewport-size 390,844`), `--full-page`. Look at
-   each PNG before uploading.
+   each PNG before uploading. No browser to capture with: say so under the body's `Before and after`.
 
 2. **Upload** with GitHub CLI native attachments. Check that `gh pr create --help` lists
    `--attach` (verified on `gh` 2.106.0); otherwise update `gh`, or report screenshots pending.

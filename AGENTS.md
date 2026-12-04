@@ -9,4 +9,5 @@
   CLAUDE.md. A skill states the rules its runs depend on (branch and PR flow,
   proof, tests) where they apply, even when the author's CLAUDE.md says them too.
   Rules unrelated to its runs stay out. A skill may be installed alone, so it
-  names any sibling skill it needs with that skill's install command.
+  names any sibling skill it needs with that skill's install command
+  (`npx skills add jatinbansal1998/skills -g -s <name>`).

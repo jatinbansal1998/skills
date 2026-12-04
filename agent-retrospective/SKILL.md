@@ -21,7 +21,7 @@ python3 -I ~/.agents/skills/agent-retrospective/scripts/retro.py --hours 168
 ```
 
 Use the user's window when supplied. The command's default is seven days. It
-reads local Claude Code, Codex, Grok, and T3-backed session directories and
+reads local Claude Code, Codex and Grok session directories and
 prints a compact inventory of the latest 30 sessions, newest first. Inventory
 subjects use actual user prompts, excluding injected AGENTS.md, skill and
 environment blocks; prompts and final replies are shown only with `--show`.
@@ -29,7 +29,9 @@ Use `--limit 100` to include more sessions. It does not save a ledger or report.
 If a provider is absent or unsupported, say so.
 
 The roots are `~/.claude/projects`, `~/.codex/sessions`, `~/.grok/sessions`,
-and `~/.t3/grok/sessions`.
+and `~/.t3/grok/sessions` (Grok run from T3 Code). The collector ignores `CLAUDE_CONFIG_DIR` and
+`CODEX_HOME`: when one is set, say those sessions were not read rather than
+that there were none.
 
 To inspect one selected session without dumping the raw log:
 
@@ -46,7 +48,8 @@ python3 -I ~/.agents/skills/agent-retrospective/scripts/retro.py --tools --hours
 It summarises Claude Code Bash calls and Codex `exec_command` calls (Grok's are not read)
 per agent: top commands (skipping `cd`/`export` set-up), errors by kind and by command with
 one redacted sample each, missing command names, and commands repeated five or more times,
-then the top commands in zsh and Nu history (whole files, not the window). Error kinds are
+then the top commands in `~/.zsh_history` and `~/.config/nushell/history.txt` if present (whole
+files, not the window; other history files, bash and fish included, are not read). Error kinds are
 loose text matches; read the samples before trusting a count. Run it on the machine where
 the sessions ran: it reads only local session files.
 
@@ -72,10 +75,10 @@ Map each signal in the `--tools` summary to the place that owns the fix:
 
 | Signal | Usual cause | Owner |
 |---|---|---|
-| `Missing commands` for a tool that is installed | PATH gap in agents' non-interactive shell | the shell's env file (`.zshenv`, `.bash_profile`) in the dotfiles repo |
+| `Missing commands` for a tool that is installed | PATH gap in agents' non-interactive shell | the shell's env file (`.zshenv`, `.bash_profile`), in the dotfiles repo when one manages it |
 | `Missing commands` for a tool that is not installed (`python`, `go`, `jq`) | missing package | the machine's setup or install script |
 | `pkill` errors, exit 143 or 144 | `pkill -f` matched its own shell | a bracket-pattern rule (`pkill -f '[p]attern'`) in the global `CLAUDE.md`/`AGENTS.md` |
-| The same multi-step line repeated across sessions | no script or skill for it | a script in the owning repo's `bin/`, or a skill |
+| The same multi-step line repeated across sessions | no script or skill for it | a script in the owning repo, or a skill |
 | Paths, ports or unit names looked up in many sessions | fact not written down | the owning skill or project `CLAUDE.md`/`AGENTS.md` |
 | `denied by user` | agent asked for something the user refused | the rule or skill that led there |
 | Long `sleep`/`until` loops, `timeout` | waiting without a signal | the skill that runs the wait |
@@ -85,11 +88,15 @@ Map each signal in the `--tools` summary to the place that owns the fix:
 Keep the answer concise:
 
 1. What worked and why.
-2. Repeated friction, with session paths or timestamps as evidence.
+2. Repeated friction, with session paths or timestamps as evidence; for a
+   `--tools` count, the host and window from its header line.
 3. Likely root causes: project rule, shared skill, tool, process, or isolated
    incident.
 4. Up to three proposed improvements. Name the owning repository or file and
-   the exact behavior to change.
+   the exact behavior to change. Fix a skill, tool or shared package in its
+   source repo, not its installed copy (the next install overwrites it) and
+   not with a workaround in each project; for a repo the user does not own,
+   draft the upstream issue.
 
 Verify a proposed lesson against the current repository or installed skill
 before recommending it. A single unusual incident is not a durable rule.

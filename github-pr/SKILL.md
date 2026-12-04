@@ -9,11 +9,15 @@ description: >-
 
 # GitHub PR
 
+Checked, finished work gets its PR without asking; merge only when the user
+says so. Where the repo's own agent rules (AGENTS.md, CLAUDE.md) differ from
+this skill, they win.
+
 ## Hard rules
 
 - **Never a draft.** Never pass `--draft`, override tools that default to it, and `gh pr ready` any draft that slipped through.
-- Never PR from the base branch. Pick the base from the repo (`gh repo view --json defaultBranchRef`, or `development` if it uses one) and state it.
-- Never `--no-verify`. A failing hook is a failing check.
+- Never PR from or commit to the base branch: on it, `git switch -c <branch>`, then `git branch -f <base> origin/<base>` so the base holds none of the work. Pick the base from the repo (`gh repo view --json defaultBranchRef`, or the branch recent merged PRs target when it differs: `gh pr list --state merged -L 10 --json baseRefName`) and state it.
+- Never `--no-verify`. A failing hook is a failing check. Never turn a check green by relaxing an assertion, adding a retry, widening a timeout, skipping a test or re-running a flaky one: a flake is a defect to fix or report. Name any test weakened for another reason under the body's `What the tests cover`.
 - Screenshots go on a PR with `gh pr create --attach` or `gh pr edit --attach` ([references/screenshots.md](references/screenshots.md)), even when the harness has its own PR tools such as T3 Code's `pull_request_create` and `pull_request_update`. Never tell the user an upload is impossible without that file's `--help` check.
 
 ## Title
@@ -55,7 +59,9 @@ only when this session saw its test fail without the fix.>
 <"Not covered: …" only when a reviewer would expect a case no test checks: the case and why.>
 
 ## How it was checked
-<what was actually run and its result; "not run" if nothing was>
+<each command actually run and its result, including the real binary, CLI or service where there
+is one (unit tests alone are not proof); what stays unproven until after merge; "not run" if
+nothing was>
 ```
 
 - Coverage rows describe behaviour, not methods:
@@ -76,17 +82,23 @@ only when this session saw its test fail without the fix.>
 
 ## Steps
 
-1. If the branch already has an open PR (`gh pr view --json url,state`), update it (below) instead of creating one. Dirty tree: ask what to include.
+1. If the branch already has an open PR (`gh pr view --json url,state`), update it instead of creating one: steps 2–3, step 4's push, the body (below), then steps 6–7. Dirty tree: ask what to include.
 2. Rebase on the freshly fetched base and run what CI runs (`.github/workflows/`). Red stops the PR: fix it or tell the user.
 3. Check the diff against `origin/<base>`:
-   - Secrets: `git diff --name-only -G '(api[_-]?key|secret|token|passw|BEGIN .*PRIVATE KEY)' origin/<base>...HEAD` prints only file names. Confirm each match is a name, not a value. No `.env`, build output or reports.
-   - Self-review: read the whole diff once as its reviewer. Remove debug output, commented-out code, stray TODOs, unrelated reformatting and files committed by accident.
+   - Secrets: `git diff -i --name-only -G '(api[_-]?key|secret|token|passw|PRIVATE KEY)' origin/<base>...HEAD` prints only file names. Check each without printing whole values: `git diff -U0 origin/<base>...HEAD -- <file> | grep '^+' | grep -oiE '(api[_-]?key|secret|token|passw)[^=:]*[=:][[:space:]]*.{0,3}|PRIVATE KEY'` cuts each match 3 characters into its value. `${` or `os.` in it means a reference; anything else, or `PRIVATE KEY`, is a literal to remove. No `.env`, build output or reports: drop them and add them to `.gitignore`.
+   - Self-review: read the whole diff once as its reviewer. Remove debug output, commented-out code, stray TODOs, scratch checks kept as tests, unrelated reformatting and files committed by accident.
    - Size: over about 400 changed lines (not counting lockfiles and generated code), raise a stack per [references/stacks.md](references/stacks.md) instead of steps 4–5. One PR only when the user says so.
-4. Push, then `gh pr create --assignee @me --title "..." --body-file <file>`.
+4. Push (`git push --force-with-lease` after rebasing a pushed branch, never `--force`), then `gh pr create --assignee @me --title "..." --body-file <file>`.
    - Reviewers: none by hand when the repo has `CODEOWNERS`; otherwise only ones the user names.
    - Labels: only when recent merged PRs carry them, and only from `gh label list`.
-5. On lines a reviewer would question (a deliberate retry, an odd ordering, a workaround), leave a PR review comment saying why.
-6. `gh pr checks <pr-url> --watch --fail-fast`; fix and push until green. Report the URL with the result.
+5. On lines a reviewer would question (a deliberate retry, an odd ordering, a workaround), leave a PR review comment saying why: `gh api 'repos/{owner}/{repo}/pulls/<n>/comments' -f body='<why>' -f commit_id="$(git rev-parse HEAD)" -f path=<file> -F line=<line> -f side=RIGHT`.
+6. `gh pr checks <pr-url> --watch --fail-fast`. Read each failure's log (`gh run view <run-id> --log-failed`; the run ID is in the check's link), then fix and push until green. A failure the base's latest CI run has too is pre-existing: leave it and tell the user why. Never report while a check is pending: after a failure, `gh pr checks <pr-url> --watch` without `--fail-fast` waits for the rest.
+7. Review-bot comments are claims: check each against the code, then fix it or reply why (`gh api 'repos/{owner}/{repo}/pulls/<n>/comments/<databaseId>/replies' -f body='<reply>'`), and resolve its thread. If a bot the repo uses (recent PRs show it) has not reviewed yet, say the PR waits on it. Report the URL with the result.
+
+   ```bash
+   gh api graphql -F owner='{owner}' -F repo='{repo}' -F n=<n> -f query='query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){reviewThreads(first:100){nodes{id isResolved comments(first:1){nodes{databaseId author{login} path line body}}}}}}}'
+   gh api graphql -f id=<thread-id> -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}'
+   ```
 
 ## Updating an open PR
 
