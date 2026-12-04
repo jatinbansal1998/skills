@@ -79,9 +79,9 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
    (`improve-codebase-architecture` from mattpocock/skills), not this branch.
 4. **Delete** the leftovers in this branch (on the default branch, create a
    branch first), one commit per item, once the **Unused** rules hold (for a
-   collapsed layer: the **Proof** output is unchanged). If the
-   user only asked to check, report them in the repo-mode **Menu** format
-   instead, with the shrink-check result.
+   collapsed layer: the **Proof** output is unchanged). If the user only asked
+   to check, report them in the repo-mode **Menu** format instead, with the
+   shrink-check result.
 5. **Prove** it (**Proof** below), then push. A branch without a PR gets one,
    ready for review (github-pr, or `gh pr create`); merge only when the user
    says so.
@@ -143,8 +143,9 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
 
 - **Before cutting, save what the code puts out**, then diff after: CLI
   `--help` and command output, the JSON of each read API route, generated
-  files and reports, screenshots of pages the cut touches in light and dark. Each
-  difference must be a removed dead path. Unit tests alone are not this proof.
+  files and reports, screenshots of pages the cut touches in light and dark.
+  Each difference must be a removed dead path. Unit tests alone are not this
+  proof.
   Keep the snapshots outside the repo (a clean build wipes ignored files).
   Capture only read-only output: ask before running anything that writes
   data, sends messages, moves money or changes a live service. For output you
