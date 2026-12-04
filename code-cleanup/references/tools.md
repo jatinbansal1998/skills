@@ -69,4 +69,5 @@ packages" in a library; `-test` adds test executables as roots.
   unrelated rules; keep those lines only.
 - No command here finds unused public classes or methods. Use `git grep` and
   the Spring wiring checks in [proving-unused.md](proving-unused.md).
-- Prove with `./mvnw clean verify`.
+- Prove with `./mvnw clean verify`. Use `mvn` where the repo has no `./mvnw`
+  wrapper.
