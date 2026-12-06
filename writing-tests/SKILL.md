@@ -22,6 +22,10 @@ skill, they win.
 - When a change breaks an existing unit test, replace it with an integration
   test of the same behavior and delete it. Leave unit tests the change does
   not touch.
+- One exception: a pure function (no I/O, no clock, nothing to mock) with many
+  edge cases, such as rounding, parsing or time boundaries, may get a direct
+  table of input → output cases. It adds to an integration test of the
+  behavior that uses it; it never replaces one.
 
 ## Mock only what you cannot run
 
