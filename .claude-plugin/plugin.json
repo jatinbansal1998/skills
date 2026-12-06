@@ -1,6 +1,6 @@
 {
   "name": "jatin-skills",
-  "description": "Jatin Bansal's agent skills: pull requests, PR review guides, docs, code cleanup, integration tests, sudo handoff and agent retrospectives.",
+  "description": "Jatin Bansal's agent skills: pull requests, PR review guides, docs, code cleanup, test writing, sudo handoff and agent retrospectives.",
   "author": {
     "name": "Jatin Bansal",
     "url": "https://github.com/jatinbansal1998"
@@ -12,9 +12,9 @@
     "./code-cleanup",
     "./doc-style",
     "./github-pr",
-    "./integration-tests",
     "./pr-review-guide",
     "./requirements-doc",
-    "./sudo-handoff"
+    "./sudo-handoff",
+    "./writing-tests"
   ]
 }

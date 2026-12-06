@@ -11,7 +11,7 @@ Agent skills for Claude Code, Codex and other agents that read `SKILL.md`.
 | [`requirements-doc`](requirements-doc/SKILL.md) | Write an early product requirements and phase-planning doc: what each phase delivers, no design. |
 | [`agent-retrospective`](agent-retrospective/SKILL.md) | Review recent agent sessions for repeated mistakes and propose rule, skill or tool fixes. |
 | [`code-cleanup`](code-cleanup/SKILL.md) | Cut dead code, orphans and needless layers from a branch or a whole repo, with proof that behavior did not change. Run it with `/code-cleanup`. |
-| [`integration-tests`](integration-tests/SKILL.md) | Test with integration tests only: real wiring and real dependencies, no unit tests or mocks of your own code. |
+| [`writing-tests`](writing-tests/SKILL.md) | Write integration tests, not unit tests: real wiring, real dependencies, and stubs built from recorded traffic for third-party services. |
 
 ## Install
 
