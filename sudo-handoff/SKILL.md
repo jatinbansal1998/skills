@@ -83,6 +83,10 @@ sudo /tmp/<task>/<step>.sh
 On another machine, write the script there over SSH and tell the user to run
 the line on that machine. Read the output back over SSH.
 
+Show the whole script above that line, so the user reads what will run as root
+before running it. Do not change the script after the handoff: a change is a new
+handoff with the new script shown.
+
 Say in one line what it does, whether it changes anything, how to undo it, and
 that its output goes to `/tmp/<task>/<step>-output.txt`. Do not poll for the
 file. The user says when it has run.
