@@ -1,10 +1,10 @@
 ---
 name: pr-review-guide
 description: >-
-  Brief the user on a PR they must review without knowing the project: the problem, requirements
-  traced to code, before/after flow, then one change at a time. Use when the user wants to
-  understand or review a PR themselves ("explain PR 123", "review guide for PR 123"). Not for
-  bug hunts (code-review).
+  Brief the user on a PR they must review without knowing the project: the problem, requirements,
+  why old behaviour existed, each change. Use when the user wants to understand or review a PR
+  themselves ("explain PR 123"), or decide whether a fix should be merged. Not for bug hunts
+  (code-review).
 ---
 
 # PR review guide
@@ -24,6 +24,10 @@ read most of the code: they decide from your explanation. Plain words first, cod
 
 It is a conversation. Reply 1 is the briefing (steps 1–5). After that the user names a change
 unit and you walk through only that one (step 6).
+
+| File | Read when | Holds |
+| --- | --- | --- |
+| [references/old-behaviour.md](references/old-behaviour.md) | The PR changes existing behaviour | Blame commands, evidence, closing draft |
 
 ## 1. Get both commits locally
 
@@ -57,6 +61,8 @@ replies run in a fresh shell: take `MB` and `HEAD_SHA` from the briefing's heade
   that covers the touched area. Only what explains this area.
 - **How it worked before**: the entry point of the changed flow at the merge base
   (`git show "$MB:<path>"`), followed far enough to trace one real request through it.
+- **Why it worked that way**: for each behaviour the PR changes, "fixes" included:
+  [references/old-behaviour.md](references/old-behaviour.md).
 
 ## 3. Triage every file
 
@@ -111,7 +117,8 @@ One screen. No `path:line` except in the units table; define every project term 
 <the three bucket lines from triage>
 
 ## The problem
-<2–4 plain sentences: who hits it, what goes wrong today, what should happen instead. Source.>
+<2–4 plain sentences: who hit it ("nobody reported it" when found by reading code), what goes
+wrong today, what should happen instead. Source.>
 
 ## Before → after
 <One concrete request traced step by step through the system, as a text diagram: the path before,
@@ -127,11 +134,12 @@ then the path after, with the changed steps marked and the unit number beside ea
 requirement (unasked changes, drive-by refactors, new dependencies).>
 
 ## Change units, riskiest first
-| unit | what the system now does | example: input → before → after | risk | files · changed lines |
+| unit | what the system now does | example: input → before → after | old behaviour reading · evidence | risk | files · changed lines |
 
 ## Decisions that are yours
-<What a reader of the explanation, not the code, must accept or refuse: a new table, dependency,
-public API or config key; deleted behaviour; a default that changes for existing users; this
+<First, per old behaviour read intended or unknown: keep it (close the PR) or let the PR change
+it. Then what a reader of the explanation, not the code, must accept or refuse: a new table,
+dependency, public API or config key; a default that changes for existing users; this
 approach over the obvious other one. One line each, with the unit.>
 
 ## Questions for the author
@@ -172,3 +180,4 @@ Answer follow-up questions about the unit from the code, with `path:line`. End e
 the units line, each unit `open`, `walked` or `flagged` (the user raised a concern; keep their
 words). When none is open, list the flagged items and the open questions as a draft the user can
 post, suggest a bug-hunting review (`/code-review` in Claude Code), and run `git update-ref -d "refs/pr-review-guide/$N"`.
+If the user closes the PR, at any point: draft per [references/old-behaviour.md](references/old-behaviour.md).
