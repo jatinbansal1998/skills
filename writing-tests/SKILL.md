@@ -28,16 +28,13 @@ Where the repo's own agent rules or testing policy differ, they win.
   the break proves nothing.
 - Before asserting that something did not happen, wait until it would have.
 - Never relax, retry, widen or skip to get green; name any weakening. A flaky
-  test is a defect: run a new test many times at full parallelism before
-  trusting it.
+  test is a defect.
 - Say whether a failure is new or was already there, and what caused it.
 
 ## Proving a change
 
-- Tests alone are not proof: run the real program (the built binary, the
-  installed service) and show its output. Say what stays unproven.
-- Work on a branch and open a pull request. It is not done while CI is
-  pending or red; merge only when the user says so.
+- Tests alone are not proof: run the real program and show its output. Say
+  what stays unproven.
 
 ## Tests cost time
 
