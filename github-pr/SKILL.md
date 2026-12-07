@@ -1,10 +1,10 @@
 ---
 name: github-pr
 description: >-
-  File a concise pull request, or a stack of them. Use whenever a PR is about to
-  be opened: the user asks to raise, file, open, create a PR or says ship it,
-  finished work is ready for review, screenshots must go on a PR, or a change is
-  too big for one PR. Not for reviewing or merging PRs.
+  File a concise pull request, or several. Use whenever a PR is about to be
+  opened: the user asks to raise, file, open, create a PR or says ship it,
+  finished work is ready for review, screenshots must go on a PR, or a branch
+  mixes a refactor with a behaviour change. Not for reviewing or merging PRs.
 ---
 
 # GitHub PR
@@ -32,8 +32,10 @@ Say why the change matters, ≤72 chars:
 ## Why
 <1–3 sentences: the problem in the user's terms, from the session's first prompt and
 corrections ("Reports were being committed to git and bloating the repo", not "This PR adds a
-gitignore entry"). Linked issues or tickets: `Closes #<n>` (or the key) once per issue this PR
-fully resolves, e.g. `Closes #12, closes #15`; `Part of #<n>` for one that a later PR finishes.>
+gitignore entry"). A PR that changes no behaviour (refactor, cleanup) opens with
+`No behaviour change:`, so the reviewer checks the mechanics, not the use case. Linked issues
+or tickets: `Closes #<n>` (or the key) once per issue this PR fully resolves, e.g.
+`Closes #12, closes #15`; `Part of #<n>` for one that a later PR finishes.>
 
 ## What changed
 <short bullets, highest-impact first>
@@ -78,7 +80,7 @@ nothing was>
 | File | Read when | Holds |
 |---|---|---|
 | [references/screenshots.md](references/screenshots.md) | The user asks for screenshots, or the change visibly affects UI | Capture, native `--attach` upload, verification |
-| [references/stacks.md](references/stacks.md) | Step 3's size check, or the user asks for a stack | Raising layers with `gh stack` |
+| [references/stacks.md](references/stacks.md) | Step 3's intent check finds more than one intent, or the user asks for a stack | Splitting a branch into PRs; raising layers with `gh stack` |
 
 ## Steps
 
@@ -87,7 +89,11 @@ nothing was>
 3. Check the diff against `origin/<base>`:
    - Secrets: `git diff -i --name-only -G '(api[_-]?key|secret|token|passw|PRIVATE KEY)' origin/<base>...HEAD` prints only file names. Check each without printing whole values: `git diff -U0 origin/<base>...HEAD -- <file> | grep '^+' | grep -oiE '(api[_-]?key|secret|token|passw)[^=:]*[=:][[:space:]]*.{0,3}|PRIVATE KEY'` cuts each match 3 characters into its value. `${` or `os.` in it means a reference; anything else, or `PRIVATE KEY`, is a literal to remove. No `.env`, build output or reports: drop them and add them to `.gitignore`.
    - Self-review: read the whole diff once as its reviewer. Remove debug output, commented-out code, stray TODOs, scratch checks kept as tests, unrelated reformatting and files committed by accident.
-   - Size: over about 400 changed lines (not counting lockfiles and generated code), raise a stack per [references/stacks.md](references/stacks.md) instead of steps 4–5. One PR only when the user says so.
+   - Intent: one PR per intent, so the user can judge what it is for before reading code. The `Why` states one outcome; needing "and also" means two intents. Size is no reason to split.
+     - Cleanups and refactors from one session are one intent: one PR, one commit and one `What changed` bullet per item.
+     - A behaviour change and the refactor it needs are two intents, the refactor first.
+     - A change the user might reject on its own (a migration, a config or deploy change, dropping a feature, changing a default) is its own intent.
+     - More than one intent: split per [references/stacks.md](references/stacks.md) instead of steps 4–5. One PR only when the user says so.
 4. Push (`git push --force-with-lease` after rebasing a pushed branch, never `--force`), then `gh pr create --assignee @me --title "..." --body-file <file>`.
    - Reviewers: none by hand when the repo has `CODEOWNERS`; otherwise only ones the user names.
    - Labels: only when recent merged PRs carry them, and only from `gh label list`.

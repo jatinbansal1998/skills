@@ -58,8 +58,7 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
    the PR body) is groundwork, not a leftover: list it under **Keeps**. Code
    only the branch's own tests use, with no such note, is a leftover.
 3. **Shrink check**, when the change is over about 400 lines without tests,
-   lockfiles and generated code (the github-pr skill's split size). Count lines
-   per piece
+   lockfiles and generated code. Count lines per piece
    (`git diff --numstat "$BASE"...HEAD`) and look for a signal:
    - two mechanisms for one job;
    - a third special case (a flag, `if` or `switch` case) on one path;
@@ -119,12 +118,12 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
    (say 50%) is out of reach, say so and say what is reachable. Add **Looks bad,
    keeps:** what you checked and decided to leave, with the reason. End with
    one default, such as "Do 1–6?".
-4. **Ship** each picked item as its own PR in a stack, each with its own
-   proof, through the github-pr skill from this repo
+4. **Ship** the picked items as one PR, one commit per item, with the proof
+   for each, through the github-pr skill from this repo
    (`npx skills add jatinbansal1998/skills -g -s github-pr`). Without it: one
-   branch per item, the first on the freshly fetched default branch (name
-   it), each next one on the one below, opened ready for review with
-   `gh pr create --base <branch below>`. Merge only when the user says so.
+   branch from the freshly fetched default branch (name it), opened ready
+   for review with `gh pr create`, its Why opening with `No behaviour change:`.
+   Merge only when the user says so.
 
 ## Unused
 
@@ -164,7 +163,8 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
   flaky test is a defect to report, not a reason to re-run. Never hand back a
   PR while its CI is pending; read each failure's log.
 - **A bug found while cleaning stays out of the cleanup diff.** A small,
-  certain fix gets its own commit or PR in the stack; report it either way.
+  certain fix is a behaviour change: its own PR, off the base unless it needs
+  the cleanup; report it either way.
 - **After deleting, `git grep -n -i '<name>'`** across code, docs, config, CI
   and scripts. Nothing may still point at it.
 - **A fresh-context reviewer**, another model when one is available, reads the
