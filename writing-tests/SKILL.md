@@ -15,7 +15,9 @@ Where the repo's own agent rules or testing policy differ, they win.
   No unit tests: never mock the program's own code. When a change breaks a
   unit test, replace it with an integration test; leave the rest.
 - Fake only what you cannot run, a third-party service, built from recorded
-  real traffic. A fake proves only what was recorded.
+  real traffic: keep each recording's source and date, never hand-edit it,
+  strip secrets. A fake proves only what was recorded; report fake and live
+  evidence separately.
 - Pure logic with many edge cases may also get a table test; it never
   replaces the behavior test.
 - Production code gets no test-only paths.
@@ -26,7 +28,16 @@ Where the repo's own agent rules or testing policy differ, they win.
   the break proves nothing.
 - Before asserting that something did not happen, wait until it would have.
 - Never relax, retry, widen or skip to get green; name any weakening. A flaky
-  test is a defect.
+  test is a defect: run a new test many times at full parallelism before
+  trusting it.
+- Say whether a failure is new or was already there, and what caused it.
+
+## Proving a change
+
+- Tests alone are not proof: run the real program (the built binary, the
+  installed service) and show its output. Say what stays unproven.
+- Work on a branch and open a pull request. It is not done while CI is
+  pending or red; merge only when the user says so.
 
 ## Tests cost time
 
