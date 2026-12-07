@@ -35,11 +35,15 @@ Where the repo's own agent rules or testing policy differ, they win.
 
 - Tests alone are not proof: run the real program and show its output. Say
   what stays unproven.
+- Work on a branch and open a pull request. It is not done while CI is
+  pending or red; merge only when the user says so.
 
 ## Tests cost time
 
 - Wait on signals, not the clock. Control time instead of waiting it out,
   unless time is what the test asserts.
-- One scenario per behavior. Drop or merge a test only when a kept test
-  provably covers it; delete tests of paths no real input reaches.
+- Add a test only for a behavior no existing test proves; prefer extending
+  an existing scenario to starting a new one. One scenario per behavior.
+- Drop or merge a test only when a kept test provably covers it; delete tests
+  of paths no real input reaches.
 - A speed-up may change time and start-up, never what the program sees.
