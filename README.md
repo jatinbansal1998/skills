@@ -18,9 +18,14 @@ Agent skills for Claude Code, Codex and other agents that read `SKILL.md`.
 With the [`skills` CLI](https://github.com/vercel-labs/skills):
 
 ```bash
-npx skills add jatinbansal1998/skills -g               # pick from the list
-npx skills add jatinbansal1998/skills -g -s github-pr  # one skill
+npx skills add jatinbansal1998/skills -g                                           # pick from the list
+npx skills add jatinbansal1998/skills -g -s github-pr                              # one skill
+npx skills add jatinbansal1998/skills -g -a claude-code -a codex -s github-pr      # one skill, for Claude Code
+npx skills add jatinbansal1998/skills -g -a claude-code -a codex --skill '*' -y    # every skill, for Claude Code
 ```
+
+The CLI's agent prompt does not tick Claude Code: it reads `~/.claude/skills`,
+not the shared `~/.agents/skills`. Tick it, or name it with `-a claude-code`.
 
 Use `-g`, and don't pass `-a claude-code` alone (add `-a codex`):
 `pr-review-guide` and `agent-retrospective` run their scripts from
