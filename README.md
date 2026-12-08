@@ -9,7 +9,7 @@ Agent skills for Claude Code, Codex and other agents that read `SKILL.md`.
 | [`sudo-handoff`](sudo-handoff/SKILL.md) | Run root-only commands without giving the agent sudo: it writes a script, you run one line, it reads the output. |
 | [`doc-style`](doc-style/SKILL.md) | Write and revise docs tersely: short sentences, nothing said twice, every term defined, only known facts. |
 | [`requirements-doc`](requirements-doc/SKILL.md) | Write an early product requirements and phase-planning doc: what each phase delivers, no design. |
-| [`agent-retrospective`](agent-retrospective/SKILL.md) | Review recent agent sessions for repeated mistakes and propose rule, skill or tool fixes. |
+| [`agent-retrospective`](agent-retrospective/SKILL.md) | Review recent agent sessions for repeated mistakes and unused skills, and propose rule, skill or tool fixes. |
 | [`code-cleanup`](code-cleanup/SKILL.md) | Cut dead code, orphans and needless layers from a branch or a whole repo, with proof that behavior did not change. Run it with `/code-cleanup`. |
 | [`writing-tests`](writing-tests/SKILL.md) | Write integration tests, not unit tests: real wiring, real dependencies, and stubs built from recorded traffic for third-party services. |
 

@@ -158,3 +158,68 @@ class ToolCallTests(unittest.TestCase):
         ]
         (self.claude / "session.jsonl").write_text("\n".join(json.dumps(line) for line in lines))
         self.assertIn("shell tool calls: 0", self.run_tools())
+
+
+class SkillUseTests(unittest.TestCase):
+    """--skills counts sessions that loaded a skill or read its files, not ones that only saw its path."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(self.enterContext(__import__("tempfile").TemporaryDirectory()))
+        self.claude = self.tmp / "claude"
+        self.codex = self.tmp / "codex"
+        skills = self.tmp / ".agents" / "skills"
+        for path in ("github-pr/SKILL.md", "github-pr/references/stacks.md", "github-pr/references/screenshots.md",
+                     "doc-style/SKILL.md"):
+            (skills / path).parent.mkdir(parents=True, exist_ok=True)
+            (skills / path).write_text("x")
+        self.skills = skills
+        self.claude.mkdir()
+        self.codex.mkdir()
+        self.enterContext(patch.dict(retro.ROOTS, {"Claude Code": self.claude, "Codex": self.codex}))
+        self.enterContext(patch.object(retro, "SKILL_ROOTS", (skills,)))
+
+    def write(self, path: Path, *records: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(json.dumps(record) for record in records))
+
+    def tool_use(self, name: str, tool_input: dict) -> dict:
+        return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t", "name": name, "input": tool_input}]}}
+
+    def run_skills(self) -> str:
+        output = io.StringIO()
+        with patch.object(sys, "argv", [str(SCRIPT), "--skills"]), contextlib.redirect_stdout(output):
+            retro.main()
+        return output.getvalue()
+
+    def test_loads_and_read_paths_count_but_listed_paths_do_not(self) -> None:
+        listing = f"{self.skills}/doc-style/SKILL.md\n{self.skills}/github-pr/references/screenshots.md"
+        self.write(self.claude / "s.jsonl",
+                   self.tool_use("Skill", {"skill": "github-pr"}),
+                   self.tool_use("Read", {"file_path": f"{self.skills}/github-pr/references/stacks.md"}),
+                   {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": listing}]}})
+        output = self.run_skills()
+        self.assertIn("Loaded: github-pr 1\n", output)
+        self.assertIn("Installed, never loaded: doc-style", output)
+        self.assertIn("github-pr: read references/stacks.md 1 | never read: references/screenshots.md", output)
+
+    def test_codex_skill_blocks_and_commands_count_but_the_skill_listing_does_not(self) -> None:
+        def message(role: str, body: str) -> dict:
+            return {"type": "response_item", "payload": {"type": "message", "role": role,
+                                                         "content": [{"type": "input_text", "text": body}]}}
+
+        self.write(self.codex / "rollout.jsonl",
+                   message("developer", "- doc-style: terse docs (file: ~/.agents/skills/doc-style/SKILL.md)"),
+                   message("user", "<skill>\n<name>github-pr</name>\n<path>~/.agents/skills/github-pr/SKILL.md</path>"),
+                   {"type": "response_item", "payload": {"type": "custom_tool_call", "call_id": "a",
+                                                         "input": 'exec({cmd:"cat ~/.agents/skills/github-pr/references/stacks.md"})'}})
+        output = self.run_skills()
+        self.assertIn("Loaded: github-pr 1\n", output)
+        self.assertIn("Installed, never loaded: doc-style", output)
+        self.assertIn("read references/stacks.md 1", output)
+
+    def test_a_subagent_transcript_counts_with_its_parent_session(self) -> None:
+        self.write(self.claude / "p" / "abc.jsonl", self.tool_use("Skill", {"skill": "github-pr"}))
+        self.write(self.claude / "p" / "abc" / "subagents" / "agent-1.jsonl", self.tool_use("Skill", {"skill": "github-pr"}))
+        output = self.run_skills()
+        self.assertIn("sessions read: 1", output)
+        self.assertIn("Loaded: github-pr 1\n", output)

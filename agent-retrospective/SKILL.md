@@ -53,6 +53,18 @@ files, not the window; other history files, bash and fish included, are not read
 loose text matches; read the samples before trusting a count. Run it on the machine where
 the sessions ran: it reads only local session files.
 
+To see which installed skills and reference files sessions actually opened:
+
+```sh
+python3 -I ~/.agents/skills/agent-retrospective/scripts/retro.py --skills --hours 720
+```
+
+It counts, per skill, the Claude Code and Codex sessions (not Grok's) that loaded it (Skill tool,
+slash command, Codex `<skill>` block) or named one of its files in a tool call. It lists installed
+skills (`~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`) never loaded and, for loaded
+ones, the reference files never read. A skill used monthly looks unused in a week: use a month
+or more. A file never opened is a lead to check, not proof it is useless.
+
 Read only the sessions relevant to the review. Do not quote secrets or copy raw
 transcripts into the skill directory. Keep temporary output out of the repo.
 
@@ -71,7 +83,7 @@ read the sessions yourself.
 
 ## Tool-call signals
 
-Map each signal in the `--tools` summary to the place that owns the fix:
+Map each signal in the `--tools` or `--skills` summary to the place that owns the fix:
 
 | Signal | Usual cause | Owner |
 |---|---|---|
@@ -82,6 +94,8 @@ Map each signal in the `--tools` summary to the place that owns the fix:
 | Paths, ports or unit names looked up in many sessions | fact not written down | the owning skill or project `CLAUDE.md`/`AGENTS.md` |
 | `denied by user` | agent asked for something the user refused | the rule or skill that led there |
 | Long `sleep`/`until` loops, `timeout` | waiting without a signal | the skill that runs the wait |
+| A skill never loaded in a month or more | its description never matches, or nobody needs it | the skill's description, or retire the skill |
+| A reference file never read while its skill was loaded | its "read when" case never comes up | fold what is needed into SKILL.md, or cut the file |
 
 ## What to report
 
@@ -89,7 +103,7 @@ Keep the answer concise:
 
 1. What worked and why.
 2. Repeated friction, with session paths or timestamps as evidence; for a
-   `--tools` count, the host and window from its header line.
+   `--tools` or `--skills` count, the host and window from its header line.
 3. Likely root causes: project rule, shared skill, tool, process, or isolated
    incident.
 4. Up to three proposed improvements. Name the owning repository or file and
