@@ -306,6 +306,92 @@ def print_tools(calls: list[ToolCall], hours: float) -> None:
         print(f"\n== {shell} history (whole file): " + ", ".join(f"{head} {count}" for head, count in heads.most_common(30) if head))
 
 
+# Skill use (--skills): which installed skills and reference files sessions opened.
+# Only explicit loads and paths in tool-call inputs count: Codex's prompt lists every
+# installed skill's path, and tool outputs (ls, grep) name files nobody read.
+SKILL_ROOTS = tuple(Path.home() / home / "skills" for home in (".agents", ".claude", ".codex"))
+SKILL_FILE = re.compile(r"\.(?:agents|claude|codex)/skills/([\w-]+)/(SKILL\.md|references/[\w./-]+?\.md)")
+SLASH_COMMAND = re.compile(r"<command-name>/([\w:-]+)</command-name>")
+CODEX_SKILL = re.compile(r"<skill>\s*<name>([\w:-]+)</name>")
+CODEX_CALLS = {"custom_tool_call", "function_call", "local_shell_call"}
+
+
+def installed_skill_files() -> dict[str, list[str]]:
+    """Each installed skill's SKILL.md and reference docs; the first root holding a name wins."""
+    found: dict[str, list[str]] = {}
+    for root in SKILL_ROOTS:
+        for skill in sorted(root.glob("*/SKILL.md")) if root.exists() else []:
+            references = sorted(str(path.relative_to(skill.parent)) for path in skill.parent.glob("references/**/*.md"))
+            found.setdefault(skill.parent.name, ["SKILL.md", *references])
+    return found
+
+
+def session_key(path: Path) -> Path:
+    """A Claude subagent transcript belongs to its parent session."""
+    return path.parent.parent.with_suffix(".jsonl") if path.parent.name == "subagents" else path
+
+
+def opened_skill_files(hours: float) -> tuple[dict[tuple[str, str], set[Path]], int]:
+    since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    opened: dict[tuple[str, str], set[Path]] = collections.defaultdict(set)
+    read_sessions: set[Path] = set()
+    for source in ("Claude Code", "Codex"):
+        root = ROOTS[source]
+        for path in root.rglob("*.jsonl") if root.exists() else []:
+            if path.stat().st_mtime < since.timestamp():
+                continue
+            key = session_key(path)
+            read_sessions.add(key)
+            for record in records(path):
+                if not in_window(record, since):
+                    continue
+                loads, inputs = skill_signals(source, record)
+                for name in loads:
+                    opened[(name, "SKILL.md")].add(key)
+                for found in SKILL_FILE.findall(inputs):
+                    opened[found].add(key)
+    return opened, len(read_sessions)
+
+
+def skill_signals(source: str, record: dict) -> tuple[list[str], str]:
+    """Skills a record loads by name, and the tool-call input text to search for skill paths."""
+    loads: list[str] = []
+    inputs: list[str] = []
+    if source == "Claude Code":
+        content = record.get("message", {}).get("content") if isinstance(record.get("message"), dict) else None
+        if record.get("type") == "user":
+            loads += SLASH_COMMAND.findall(text(content))
+        for part in content if isinstance(content, list) else []:
+            if part.get("type") == "tool_use" and part.get("name") == "Skill":
+                loads.append(str(part.get("input", {}).get("skill", "")))
+            elif part.get("type") == "tool_use":
+                inputs.append(json.dumps(part.get("input", {})))
+    else:
+        payload = record.get("payload", {})
+        if payload.get("type") in CODEX_CALLS:
+            inputs.append(json.dumps(payload))
+        elif payload.get("type") == "message" and payload.get("role") == "user":
+            loads += CODEX_SKILL.findall(text(payload.get("content")))
+    return loads, "\n".join(inputs)
+
+
+def print_skills(opened: dict[tuple[str, str], set[Path]], sessions_read: int, hours: float) -> None:
+    print(f"Host: {socket.gethostname()} | window: last {hours:g} hours | Claude Code and Codex sessions read: {sessions_read}")
+    print("Counts are sessions. Only loads and paths in tool calls count, so a skill read by other means is missed.")
+    installed = installed_skill_files()
+    loaded = collections.Counter({name: len(keys) for (name, file), keys in opened.items() if file == "SKILL.md"})
+    print("\nLoaded: " + (", ".join(f"{name} {count}" for name, count in loaded.most_common() if name in installed) or "none"))
+    print("Installed, never loaded: " + (", ".join(name for name in sorted(installed) if name not in loaded) or "none"))
+    others = ", ".join(f"{name} {count}" for name, count in loaded.most_common() if name not in installed)
+    print("Not installed here (plugins, built-in commands, other machines): " + (others or "none"))
+    print("\nReference files of loaded skills:")
+    for name in sorted(name for name in loaded if len(installed.get(name, [])) > 1):
+        files = installed[name][1:]
+        read = ", ".join(f"{file} {len(opened[(name, file)])}" for file in files if opened.get((name, file)))
+        never = ", ".join(file for file in files if not opened.get((name, file)))
+        print(f"  {name}: read {read or 'none'}" + (f" | never read: {never}" if never else ""))
+
+
 def source_for(path: Path) -> str:
     return next((name for name, root in ROOTS.items() if path.is_relative_to(root)), "Unknown agent")
 
@@ -334,9 +420,13 @@ def main() -> None:
     parser.add_argument("--show", type=Path, help="show one session file")
     parser.add_argument("--limit", type=int, default=30, help="maximum inventory rows (default: 30)")
     parser.add_argument("--tools", action="store_true", help="summarise agents' shell tool calls and shell history")
+    parser.add_argument("--skills", action="store_true", help="which installed skills and reference files sessions opened")
     args = parser.parse_args()
     if args.limit < 1:
         parser.error("--limit must be positive")
+    if args.skills:
+        print_skills(*opened_skill_files(args.hours), args.hours)
+        return
     if args.tools:
         print_tools(tool_calls(args.hours), args.hours)
         return
