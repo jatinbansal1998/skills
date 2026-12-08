@@ -110,8 +110,10 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
    - tests that test nothing: they pass when the behavior breaks, or exercise
      only their own fixtures. Also a test whose every assertion another test
      already makes: delete it, keep the other;
-   - stale docs, comments that restate code, and config, CI or scripts for
-     things that are gone.
+   - stale docs, config, CI or scripts for what is gone, and text that
+     restates code: comments, AGENTS.md, CLAUDE.md, rule files. A rule a
+     lint, test or type could enforce goes once that check ships, red on a
+     violation; a judgement stays, shortened.
 3. **Menu.** Numbered, ranked by lines saved against risk, each item with its
    evidence and a counted range. Count the lines a cut removes; do not
    estimate from file sizes (estimates have run 2x high). If the user's target
