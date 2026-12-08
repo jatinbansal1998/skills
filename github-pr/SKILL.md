@@ -73,7 +73,7 @@ nothing was>
 - Tests-only PR: the coverage table carries the body, "Why" names the risk that had no test, and "Before and after" holds only coverage figures a tool reported (JaCoCo, coverage.py).
 - A repo PR template is the structure when one exists: fill these sections into its headings, tick only true checklist items.
 - Never paste customer data.
-- End with `Created with <model> in <harness>.`, using the model names the harness reports (subagents included), or only the harness if unknown. This line replaces a `Co-Authored-By` trailer: never add one.
+- End with `Created with <model> in <harness>, using skills: <skills>.`, using the model names the harness reports (subagents included), or only the harness if unknown. On Claude Code, `<skills>` is what `python3 -I ~/.agents/skills/github-pr/scripts/skills_used.py` prints, run from the directory the session started in: the skills this session and its subagents loaded, minus github-pr. Elsewhere, or if it fails, list the skills you loaded. Nothing loaded: drop `, using skills: …`. This line replaces a `Co-Authored-By` trailer: never add one.
 
 ## References
 
@@ -108,4 +108,4 @@ nothing was>
 
 ## Updating an open PR
 
-The body describes the branch as it is now. After pushes that change what the PR does, what its tests cover or how it was checked, rewrite the stale sections with `gh pr edit <pr-url> --body-file <file>`.
+The body describes the branch as it is now. After pushes that change what the PR does, what its tests cover or how it was checked, rewrite the stale sections with `gh pr edit <pr-url> --body-file <file>`. Keep the footer's skills and add new ones the script prints.
