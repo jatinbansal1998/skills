@@ -23,3 +23,5 @@ jobs:
         run: python -I -m unittest discover -s evals -p test_lint.py -v
       - name: Retrospective collector regression tests
         run: python -I -m unittest discover -s agent-retrospective/tests -v
+      - name: PR skills-used collector regression tests
+        run: python -I -m unittest discover -s github-pr/tests -v

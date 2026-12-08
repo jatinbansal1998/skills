@@ -39,6 +39,7 @@ python -m pip install pyyaml==6.0.2
 python -I evals/lint.py                                   # static checks over every skill
 python -I -m unittest discover -s evals -p test_lint.py   # lint tests
 python -I -m unittest discover -s agent-retrospective/tests
+python -I -m unittest discover -s github-pr/tests
 ```
 
 CI runs the same on every pull request.
