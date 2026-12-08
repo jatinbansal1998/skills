@@ -36,17 +36,19 @@ def loaded_skills(log: Path) -> list[str]:
     for path in [log, *sorted(log.with_suffix("").glob("subagents/**/*.jsonl"))]:
         calls: dict[str, str] = {}
         # Split on \n only: str.splitlines also splits on U+2028 inside a JSON string.
-        for line in path.read_text().split("\n"):
+        for line in path.read_text(errors="replace").split("\n"):
             try:
                 record = json.loads(line)
             except json.JSONDecodeError:
-                # Blank lines, and a last line the running session is still writing.
+                # Blank lines, and a last line the running session is still writing
+                # (errors="replace" above covers one cut inside a multi-byte character).
                 continue
             content = (record.get("message") or {}).get("content")
             for block in content if isinstance(content, list) else []:
                 name = None
                 if block.get("type") == "tool_use" and block.get("name") == "Skill":
-                    calls[block.get("id")] = block.get("input", {}).get("skill")
+                    # A plugin skill is called as <plugin>:<skill>; the marker names only <skill>.
+                    calls[block.get("id")] = str(block.get("input", {}).get("skill", "")).rsplit(":", 1)[-1]
                 # The result's text differs by skill kind (launched, forked), but only a
                 # failed call (denied, unknown, setup command failed) sets is_error.
                 elif block.get("type") == "tool_result" and not block.get("is_error"):

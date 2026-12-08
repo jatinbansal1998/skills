@@ -50,9 +50,14 @@ class SkillsUsedTests(unittest.TestCase):
         failed = called("shadcn", result="Shell command failed for pattern", error=True)
         pasted = {"type": "user", "message": {"role": "user", "content": [
             {"type": "text", "text": "Base directory for this skill: /x/pasted"}]}}
-        write_log(self.log, [*called("loop"), *forked, *failed, pasted, typed("doc-style"), *called("github-pr")])
+        write_log(self.log, [*called("loop"), *forked, *failed, pasted, typed("doc-style"), *called("jatin-skills:github-pr")])
 
         self.assertEqual(skills_used.loaded_skills(self.log), ["loop", "code-review", "doc-style"])
+
+    def test_lists_a_plugin_skill_once_under_its_bare_name(self) -> None:
+        write_log(self.log, [*called("frontend-design:frontend-design"), typed("frontend-design")])
+
+        self.assertEqual(skills_used.loaded_skills(self.log), ["frontend-design"])
 
     def test_reads_subagent_and_workflow_agent_logs_in_first_load_order(self) -> None:
         write_log(self.log, called("writing-tests"))
