@@ -77,7 +77,7 @@ Map each signal in the `--tools` summary to the place that owns the fix:
 |---|---|---|
 | `Missing commands` for a tool that is installed | PATH gap in agents' non-interactive shell | the shell's env file (`.zshenv`, `.bash_profile`), in the dotfiles repo when one manages it |
 | `Missing commands` for a tool that is not installed (`python`, `go`, `jq`) | missing package | the machine's setup or install script |
-| `pkill` errors, exit 143 or 144 | `pkill -f` matched its own shell | a bracket-pattern rule (`pkill -f '[p]attern'`) in the global `CLAUDE.md`/`AGENTS.md` |
+| `pkill` errors, exit 143 or 144 | `pkill -f` matched its own shell | a hook that rejects an unbracketed `pkill -f`; failing that, a bracket-pattern rule (`pkill -f '[p]attern'`) in the global `CLAUDE.md`/`AGENTS.md` |
 | The same multi-step line repeated across sessions | no script or skill for it | a script in the owning repo, or a skill |
 | Paths, ports or unit names looked up in many sessions | fact not written down | the owning skill or project `CLAUDE.md`/`AGENTS.md` |
 | `denied by user` | agent asked for something the user refused | the rule or skill that led there |
@@ -96,7 +96,10 @@ Keep the answer concise:
    the exact behavior to change. Fix a skill, tool or shared package in its
    source repo, not its installed copy (the next install overwrites it) and
    not with a workaround in each project; for a repo the user does not own,
-   draft the upstream issue.
+   draft the upstream issue. Prefer a fix a machine runs (a lint, test, type,
+   hook or script) over a new rule; propose prose only for a judgement no check
+   can make. A rule that exists and was broken anyway needs a check, not
+   rewording.
 
 Verify a proposed lesson against the current repository or installed skill
 before recommending it. A single unusual incident is not a durable rule.
