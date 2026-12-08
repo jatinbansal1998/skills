@@ -9,8 +9,8 @@ import re
 import sys
 from pathlib import Path
 
-# Claude Code writes this message for every skill load, whether the agent called the
-# Skill tool or the user typed /<skill>, so one marker covers both.
+# A skill the user typed as /<skill> has no Skill tool call, only this meta message;
+# built-in skills typed this way lack it and are missed.
 LOADED = "Base directory for this skill: "
 # The skill that files the PR loads on every PR, so listing it says nothing.
 OWN_SKILL = "github-pr"
@@ -30,21 +30,31 @@ def session_log(projects: Path, session_id: str | None, cwd: Path) -> Path | Non
 
 
 def loaded_skills(log: Path) -> list[str]:
-    """Skills in first-load order across the session log and its subagents' logs."""
+    """Skills in first-load order across the session log and all its subagents' logs."""
     names: list[str] = []
-    for path in [log, *sorted(log.with_suffix("").glob("subagents/*.jsonl"))]:
-        for line in path.read_text().splitlines():
-            record = json.loads(line)
-            if record.get("type") != "user" or not record.get("isMeta"):
+    # Workflow agents log one level deeper, under subagents/workflows/<run>/.
+    for path in [log, *sorted(log.with_suffix("").glob("subagents/**/*.jsonl"))]:
+        calls: dict[str, str] = {}
+        # Split on \n only: str.splitlines also splits on U+2028 inside a JSON string.
+        for line in path.read_text().split("\n"):
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                # Blank lines, and a last line the running session is still writing.
                 continue
-            content = record.get("message", {}).get("content")
-            blocks = content if isinstance(content, list) else [{"type": "text", "text": content}]
-            for block in blocks:
-                text = block.get("text") if isinstance(block, dict) else None
-                if isinstance(text, str) and text.startswith(LOADED):
-                    name = Path(text[len(LOADED):].split("\n", 1)[0].strip()).name
-                    if name != OWN_SKILL and name not in names:
-                        names.append(name)
+            content = (record.get("message") or {}).get("content")
+            for block in content if isinstance(content, list) else []:
+                name = None
+                if block.get("type") == "tool_use" and block.get("name") == "Skill":
+                    calls[block.get("id")] = block.get("input", {}).get("skill")
+                # The result's text differs by skill kind (launched, forked), but only a
+                # failed call (denied, unknown, setup command failed) sets is_error.
+                elif block.get("type") == "tool_result" and not block.get("is_error"):
+                    name = calls.get(block.get("tool_use_id"))
+                elif block.get("type") == "text" and record.get("isMeta") and block.get("text", "").startswith(LOADED):
+                    name = Path(block["text"][len(LOADED):].split("\n", 1)[0].strip()).name
+                if name and name != OWN_SKILL and name not in names:
+                    names.append(name)
     return names
 
 
