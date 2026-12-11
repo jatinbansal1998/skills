@@ -1,6 +1,6 @@
 # Splitting a branch into PRs
 
-Last verified: 2026-12-07
+Last verified: 2026-12-11
 
 One PR per intent (SKILL.md step 3). Tell the user the intents and which files each takes.
 Never push or open a PR for the big branch itself; delete it only when the user says so.
@@ -41,7 +41,9 @@ older).
    ```
 
 3. Run the secret scan and checks on each layer against the layer below. Never `git rebase` a
-   layer by hand.
+   layer by hand. A workflow whose `pull_request: branches:` filter names only the default
+   branch runs no CI on upper layers, and `gh pr checks` showing none is not a pass: tell the
+   user their checks ran only locally.
 4. `gh stack submit --auto --open`. A non-interactive shell forces `--auto`, which alone
    opens drafts.
 5. Give each PR (`gh stack view --json`) a real title and body with
