@@ -1,8 +1,8 @@
 ---
 name: github-pr
 description: >-
-  File a concise pull request, or several. Use whenever a PR is about to be
-  opened: the user asks to raise, file, open, create a PR or says ship it,
+  File a concise pull request, or several. Use when about to open any PR, by gh
+  or a harness tool (pull_request_create): the user says ship it,
   finished work is ready for review, screenshots must go on a PR, or a branch
   mixes a refactor with a behaviour change. Not for reviewing or merging PRs.
 ---
@@ -18,7 +18,8 @@ this skill, they win.
 - **Never a draft.** Never pass `--draft`, override tools that default to it, and `gh pr ready` any draft that slipped through.
 - Never PR from or commit to the base branch: on it, `git switch -c <branch>` (the new branch keeps every commit), then `git branch -f <base> origin/<base>` so the base holds none of the work. Only move the base once `git log origin/<base>..<branch>` lists all of it. Pick the base from the repo (`gh repo view --json defaultBranchRef`, or the branch recent merged PRs target when it differs: `gh pr list --state merged -L 10 --json baseRefName`) and state it.
 - Never `--no-verify`. A failing hook is a failing check. Never turn a check green by relaxing an assertion, adding a retry, widening a timeout, skipping a test or re-running a flaky one: a flake is a defect to fix or report. Name any test weakened for another reason under the body's `What the tests cover`.
-- Screenshots go on a PR with `gh pr create --attach` or `gh pr edit --attach` ([references/screenshots.md](references/screenshots.md)), even when the harness has its own PR tools such as T3 Code's `pull_request_create` and `pull_request_update`. Never tell the user an upload is impossible without that file's `--help` check.
+- Open and update PRs with `gh` (step 4, or `gh stack` per [references/stacks.md](references/stacks.md)), never a harness's own PR tool such as T3 Code's `pull_request_create` or `pull_request_update`: they cannot assign or attach, and a tool opening the PR does not replace this skill's title, body and intent check. If the harness tracks PRs, link the PR with its tool afterwards (T3 Code: `link_pull_request`).
+- Screenshots go on a PR with `--attach` ([references/screenshots.md](references/screenshots.md)). Never tell the user an upload is impossible without that file's `--help` check.
 
 ## Title
 
@@ -90,7 +91,7 @@ nothing was>
    - Secrets: `git diff -i --name-only -G '(api[_-]?key|secret|token|passw|PRIVATE KEY)' origin/<base>...HEAD` prints only file names. Check each without printing any part of a value: `git diff -U0 origin/<base>...HEAD -- <file> | grep '^+' | grep -iE '(api[_-]?key|secret|token|passw)[^=:]*[=:]|PRIVATE KEY' | grep -viE '[=:][[:space:]]*.?(\$|os\.|process\.env)' | grep -oiE '(api[_-]?key|secret|token|passw)[^=:]*|PRIVATE KEY'` drops references (`$VAR`, `${VAR}`, `os.`, `process.env`) and prints only the key name of each remaining match. Each name printed is a literal to remove. No `.env`, build output or reports: drop them and add them to `.gitignore`.
    - Self-review: read the whole diff once as its reviewer. Remove debug output, commented-out code, stray TODOs, scratch checks kept as tests, unrelated reformatting and files committed by accident.
    - Intent: one PR per intent, so the user can judge what it is for before reading code. The `Why` states one outcome; needing "and also" means two intents. Size is no reason to split.
-     - Cleanups and refactors from one session are one intent: one PR, one commit and one `What changed` bullet per item.
+     - Cleanups and refactors from one session are one intent: a single PR for all of them, with one commit and one `What changed` bullet per item.
      - A behaviour change and the refactor it needs are two intents, the refactor first.
      - A change the user might reject on its own (a migration, a config or deploy change, dropping a feature, changing a default) is its own intent.
      - More than one intent: split per [references/stacks.md](references/stacks.md) instead of steps 4–5. One PR only when the user says so.
