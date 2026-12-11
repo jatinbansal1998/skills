@@ -58,6 +58,11 @@ set -x
   systemd unit, an `/etc` config) is changed in that repo and reinstalled by its
   own install step, run as the user it normally runs as: the next install
   overwrites a hand edit.
+- Under `pipefail`, a pipe into a reader that exits early (`head`, `grep -q`)
+  returns 141 once the writer has more than a pipe buffer (64 KiB on Linux)
+  left, and `set -e` ends the script there: the trace shows no error, and a
+  small test input passes. Give the reader the file instead (`grep -q <pat>
+  <file>`, `od -An -tx1 -j <offset> -N <n> <file>`).
 - Proving an install: undo the change first, then let the installed thing redo
   it, so the output shows it working on its own.
 - No prompts. Output goes to a file, so a question would hang unseen. Pass `-y`
