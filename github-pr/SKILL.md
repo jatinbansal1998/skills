@@ -1,10 +1,10 @@
 ---
 name: github-pr
 description: >-
-  File a concise pull request, or several. Use when about to open any PR, by gh
-  or a harness tool (pull_request_create): the user says ship it,
-  finished work is ready for review, screenshots must go on a PR, or a branch
-  mixes a refactor with a behaviour change. Not for reviewing or merging PRs.
+  File a concise pull request, or several. Use when about to open any PR: the
+  user asks to raise, file, open, create a PR or says ship it, finished work is
+  ready for review, screenshots must go on a PR, or a branch mixes a refactor
+  with a behaviour change. Not for reviewing or merging PRs.
 ---
 
 # GitHub PR
