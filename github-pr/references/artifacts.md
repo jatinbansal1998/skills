@@ -26,8 +26,7 @@ Request Artifacts), tell the user and fall back to the PR body (`--attach` or `<
 ## What belongs in an artifact
 
 Keep short before-and-after diffs (a few log lines, one metric or one simple screenshot) in the
-PR body. Publish an artifact—and link its URL from the matching body section—only when evidence
-is visual, diagrammatic, interactive or long:
+PR body. Publish an artifact for each matching change below:
 
 | Change | Suggested name | Format |
 |---|---|---|
