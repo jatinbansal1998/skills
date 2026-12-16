@@ -25,10 +25,11 @@ Request Artifacts), tell the user and fall back to the PR body (`--attach` or `<
 
 ## What belongs in an artifact
 
-Keep the PR body clear enough to judge what is happening and what behaviour changed—key behaviour
-changes, short diffs, a few log lines, one metric or one simple screenshot stay in the body.
-Publish an artifact when a diagram, reading tour, interactive visual or long report conveys more
-than prose; skip it when prose already makes the change clear, even if a row matches:
+Assume the reviewer did not write the code: keep the PR body clear enough to judge what is
+happening and what behaviour changed—key behaviour changes, short diffs, a few log lines, one
+metric or one simple screenshot stay in the body. Publish the 1–2 artifacts needed to understand
+how it works without reading the raw diff line by line; skip artifacts when the PR body already
+does that, even if a row matches:
 
 | Change | Suggested name | Format |
 |---|---|---|
