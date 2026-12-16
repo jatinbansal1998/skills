@@ -26,7 +26,8 @@ Request Artifacts), tell the user and fall back to the PR body (`--attach` or `<
 ## What belongs in an artifact
 
 Keep short before-and-after diffs (a few log lines, one metric or one simple screenshot) in the
-PR body. Publish an artifact for each matching change below:
+PR body. Publish an artifact only when a diagram, reading tour, interactive visual or long report
+conveys something the PR body cannot—skip it when prose is already clear, even if a row matches:
 
 | Change | Suggested name | Format |
 |---|---|---|
@@ -43,8 +44,9 @@ For existing behaviour, show **Before** and **After** and call out the exact arr
 columns or transitions that changed. For a brand-new flow, schema, state machine, contract or
 screen, drop "diff" from the title and show only the new design—never add an empty Before section.
 Artifact names are free-form titles (not reserved by GitHub); avoid all-digit names. Scope
-diagrams to the touched path (never the whole system), and never draw a trivial diagram for a
-small fix, rename or config tweak.
+diagrams to the touched path (never the whole system), skip trivial diagrams for small fixes,
+renames or config tweaks, and keep semicolons and raw `<...>` out of Mermaid labels and notes
+(they break GitHub's parser).
 
 ## Link and refresh
 
