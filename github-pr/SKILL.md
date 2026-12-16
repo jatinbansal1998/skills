@@ -19,7 +19,7 @@ this skill, they win.
 - Never PR from or commit to the base branch: on it, `git switch -c <branch>`, verify `git log origin/<base>..<branch>` lists every commit, then `git branch -f <base> origin/<base>`. Pick the base from `gh repo view --json defaultBranchRef` (or `gh pr list --state merged -L 10 --json baseRefName` when recent PRs target another branch) and state it.
 - Never `--no-verify`. A failing hook is a failing check. Never turn a check green by relaxing an assertion, adding a retry, widening a timeout, skipping a test or re-running a flaky one: a flake is a defect to fix or report. Name any test weakened for another reason under the body's `What the tests cover`.
 - Open and update PRs with `gh` (step 4, or `gh stack` per [references/stacks.md](references/stacks.md)), never a harness PR tool (e.g. T3 Code's `pull_request_create`/`pull_request_update`, which skip assign, attach and this skill's checks). If the harness tracks PRs, link the PR afterwards (T3 Code: `link_pull_request`).
-- Screenshots go in a PR artifact ([references/artifacts.md](references/artifacts.md)) or inline with `--attach` ([references/screenshots.md](references/screenshots.md)). Never claim an upload is impossible without checking `--help`.
+- **Write for a reviewer who didn't write the code:** the PR body explains what changed, before/after and proof; add 1–2 artifacts ([references/artifacts.md](references/artifacts.md)) when another format beats prose—never as a quota. Screenshots go there or inline (`--attach`, [references/screenshots.md](references/screenshots.md)); never claim upload is impossible without checking `--help`.
 
 ## Title
 
@@ -78,7 +78,7 @@ nothing was>
 
 | File | Read when | Holds |
 |---|---|---|
-| [references/artifacts.md](references/artifacts.md) | Cross-layer, flow, schema, state, contract or multi-viewport UI work, >8 test rows, heavy benchmarks, or user asks | Code tours, diagrams, contracts, visual previews/diffs, heavy reports via `gh pr-artifact` |
+| [references/artifacts.md](references/artifacts.md) | When prose alone cannot explain how it works, or user asks | Setup, format examples, Mermaid rules, link/refresh via `gh pr-artifact` |
 | [references/screenshots.md](references/screenshots.md) | The user asks for screenshots, or the change visibly affects UI | Capture, native `--attach` upload, verification |
 | [references/stacks.md](references/stacks.md) | Step 3's intent check finds more than one intent, or the user asks for a stack | Splitting a branch into PRs; raising layers with `gh stack` |
 
@@ -94,7 +94,7 @@ nothing was>
      - A behaviour change and the refactor it needs are two intents, the refactor first.
      - A change the user might reject on its own (a migration, a config or deploy change, dropping a feature, changing a default) is its own intent.
      - More than one intent: split per [references/stacks.md](references/stacks.md) instead of steps 4–5. One PR only when the user says so.
-4. Push (`git push --force-with-lease` after rebasing a pushed branch, never `--force`), then `gh pr create --assignee @me --title "..." --body-file <file>`. Publish any PR artifacts ([references/artifacts.md](references/artifacts.md)) and link them in the body.
+4. Push (`git push --force-with-lease` after rebasing a pushed branch, never `--force`), then `gh pr create --assignee @me --title "..." --body-file <file>`; add 1–2 artifacts when prose falls short ([references/artifacts.md](references/artifacts.md)).
    - Reviewers: none by hand when the repo has `CODEOWNERS`; otherwise only ones the user names.
    - Labels: only when recent merged PRs carry them, and only from `gh label list`.
 5. On lines a reviewer would question (a deliberate retry, an odd ordering, a workaround), leave a PR review comment saying why: `gh api 'repos/{owner}/{repo}/pulls/<n>/comments' -f body='<why>' -f commit_id="$(git rev-parse HEAD)" -f path=<file> -F line=<line> -f side=RIGHT`.
