@@ -10,9 +10,9 @@ Never attach customer data, private screens or credentials; uploaded asset URLs 
    each PNG before uploading. No browser to capture with: say so under the body's `Before and after`.
 
 2. **Upload.**
-   - Multi-viewport before/after sets, walkthrough videos or interactive before/after sliders:
-     publish as a `Visual diff` PR artifact per [artifacts.md](artifacts.md) and link it under
-     the body's `Before and after`.
+   - Multi-viewport screenshots, walkthrough videos or interactive sliders: publish as a
+     `Visual preview` (new screen) or `Visual diff` (changed screen) PR artifact per
+     [artifacts.md](artifacts.md) and link it under the body's `Before and after`.
    - A single simple screenshot, or when PR artifacts are unavailable: attach inline with GitHub
      CLI native attachments. Check that `gh pr create --help` lists `--attach` (verified on `gh`
      2.107.0); otherwise update `gh`, or report screenshots pending. Reference the local files in

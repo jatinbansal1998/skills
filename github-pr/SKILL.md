@@ -78,7 +78,7 @@ nothing was>
 
 | File | Read when | Holds |
 |---|---|---|
-| [references/artifacts.md](references/artifacts.md) | Cross-layer, flow, schema, state, contract or multi-viewport UI change, >8 test rows, heavy benchmarks, or user asks | Code tours, before/after diagrams/contracts, visual diffs, heavy reports via `gh pr-artifact` |
+| [references/artifacts.md](references/artifacts.md) | Cross-layer, flow, schema, state, contract or multi-viewport UI work, >8 test rows, heavy benchmarks, or user asks | Code tours, diagrams, contracts, visual previews/diffs, heavy reports via `gh pr-artifact` |
 | [references/screenshots.md](references/screenshots.md) | The user asks for screenshots, or the change visibly affects UI | Capture, native `--attach` upload, verification |
 | [references/stacks.md](references/stacks.md) | Step 3's intent check finds more than one intent, or the user asks for a stack | Splitting a branch into PRs; raising layers with `gh stack` |
 
