@@ -23,13 +23,10 @@ attachments and partial-upload recovery. If the repo is not on GitHub.com or pub
 because the account has not enabled Pull Request Artifacts (Profile → Feature preview → Pull
 Request Artifacts), tell the user and fall back to the PR body (`--attach` or `<details>`).
 
-## What belongs in an artifact
+## Picking and writing artifacts
 
-Assume the reviewer did not write the code: keep the PR body clear enough to judge what is
-happening and what behaviour changed—key behaviour changes, short diffs, a few log lines, one
-metric or one simple screenshot stay in the body. Publish the 1–2 artifacts needed to understand
-how it works without reading the raw diff line by line; skip artifacts when the PR body already
-does that, even if a row matches:
+Pick 1–2 formats below only when they explain how the change works better than prose—treat the
+table as examples, not a checklist:
 
 | Change | Suggested name | Format |
 |---|---|---|
