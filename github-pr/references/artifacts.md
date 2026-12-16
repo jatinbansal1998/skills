@@ -32,22 +32,25 @@ is visual, diagrammatic, interactive or long:
 | Change | Suggested name | Format |
 |---|---|---|
 | Cross-layer or multi-file change where alphabetical diff order hides the core logic | `Code tour` | Markdown reading order (start here → core change → boilerplate to skim), key files/symbols and where the risky logic sits |
-| Call flow, async/retry, webhook, auth or service-to-service change | `Flow diff` | Markdown with **Before** and **After** Mermaid `sequenceDiagram` (or `flowchart`) |
-| Database migration or schema change | `Schema diff` | Markdown with **Before** and **After** Mermaid `erDiagram` |
-| Lifecycle or state machine change | `State diff` | Markdown with **Before** and **After** Mermaid `stateDiagram-v2` |
-| HTTP/gRPC/event/webhook contract change with multiple endpoints or status cases | `Contract diff` | Markdown with **Before** and **After** request/response or event payload examples across success and error cases |
-| Multi-viewport UI change, video or layout rework | `Visual diff` | Interactive HTML before/after slider (base64-inlined images; HTML artifacts reject `--attach`) or Markdown with `--attach` screenshots/videos |
+| New or changed call flow, async/retry, webhook, auth or service-to-service path | `Flow` / `Flow diff` | Markdown with Mermaid `sequenceDiagram` (or `flowchart`) |
+| New tables or database migration/schema change | `Schema` / `Schema diff` | Markdown with Mermaid `erDiagram` |
+| New or changed lifecycle or state machine | `State machine` / `State diff` | Markdown with Mermaid `stateDiagram-v2` |
+| New or changed HTTP/gRPC/event/webhook contract across endpoints or status cases | `Contract` / `Contract diff` | Markdown with request/response or event payload examples across success and error cases |
+| New or changed multi-viewport UI, video or layout rework | `Visual preview` / `Visual diff` | Interactive HTML (before/after slider for changes; base64-inlined images, since HTML artifacts reject `--attach`) or Markdown with `--attach` screenshots/videos |
 | Large backend output (SQL `EXPLAIN` plans, latency/throughput benchmarks) | `Benchmarks` or `Before and after` | Markdown tables/diffs or interactive HTML chart |
 | More than ~8 test coverage cases | `Test report` | Full Markdown coverage table (keep the riskiest rows in the PR body) |
 
-Artifact names are free-form titles (not reserved by GitHub); avoid all-digit names. Scope diagrams
-to the touched path (never the whole system) and call out the exact arrows, tables, columns or
-transitions that changed. Never draw a trivial diagram for a small fix, rename or config tweak.
+For existing behaviour, show **Before** and **After** and call out the exact arrows, tables,
+columns or transitions that changed. For a brand-new flow, schema, state machine, contract or
+screen, drop "diff" from the title and show only the new design—never add an empty Before section.
+Artifact names are free-form titles (not reserved by GitHub); avoid all-digit names. Scope
+diagrams to the touched path (never the whole system), and never draw a trivial diagram for a
+small fix, rename or config tweak.
 
 ## Link and refresh
 
 - Create the PR first (`gh pr create`), then publish its artifact(s) to that PR URL.
 - Fetch each artifact URL (`gh pr-artifact list <pr-url> --json name,url`) and link it in the PR
-  body's `Before and after` or `What the tests cover` section with `gh pr edit`.
+  body's `What changed`, `Before and after` or `What the tests cover` section with `gh pr edit`.
 - On follow-up pushes that change what an artifact shows, republish under the **same name** so
   GitHub saves a new version stamped with the new head commit instead of creating a duplicate.
