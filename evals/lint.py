@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parent.parent
 DESCRIPTION_MAX = 300
 BODY_BUDGET = 10_000
 # Claude Code built-ins and repo-local skills a description or body may name.
-KNOWN_ELSEWHERE = {"code-review", "simplify", "security-review", "schedule", "dataviz", "release"}
+KNOWN_ELSEWHERE = {"code-review", "simplify", "security-review", "schedule", "dataviz", "release", "gh-pr-artifact", "gh-stack"}
 
 FRONTMATTER = re.compile(r"^---\n(.*?)\n---\n", re.S)
 NOT_FOR = re.compile(r"Not for (.*)$", re.S)

@@ -16,7 +16,8 @@ through live on a call. Design comes later and may change a lot.
 
 1. Load the `doc-style` skill, from this skill's own repo. If it is missing,
    stop and ask the user to install it; do not install it yourself. They run
-   `npx skills add jatinbansal1998/skills -g -s doc-style`. Then read
+   `gh skill install jatinbansal1998/skills doc-style --scope user` (or
+   `npx skills add jatinbansal1998/skills -g -s doc-style`). Then read
    `~/.agents/skills/doc-style/SKILL.md` directly: a skill installed mid-session
    may load only in the next one. Its rules apply to every line; this skill
    adds what the doc contains.

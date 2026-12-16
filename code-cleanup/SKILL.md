@@ -120,13 +120,12 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
    (say 50%) is out of reach, say so and say what is reachable. Add **Looks bad,
    keeps:** what you checked and decided to leave, with the reason. End with
    one default, such as "Do 1–6?".
-4. **Ship** the picked items as one PR, one commit per item, with the proof
-   for each, through the github-pr skill from this skill's own repo, if
-   installed. Do not install it yourself; the user can, with
-   `npx skills add jatinbansal1998/skills -g -s github-pr`. Without it: one
-   branch from the freshly fetched default branch (name it), opened ready
-   for review with `gh pr create`, its Why opening with `No behaviour change:`.
-   Merge only when the user says so.
+4. **Ship** picked items as one PR, one commit per item, with proof for each,
+   via this repo's github-pr skill if installed (never install it; the user runs
+   `gh skill install jatinbansal1998/skills github-pr --scope user` or
+   `npx skills add jatinbansal1998/skills -g -s github-pr`). Without it: branch
+   from the fetched default (name it), open ready with `gh pr create`, opening
+   Why with `No behaviour change:`. Merge only when the user says so.
 
 ## Unused
 
