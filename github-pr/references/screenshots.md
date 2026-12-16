@@ -1,6 +1,6 @@
 # Screenshots in a PR
 
-Last verified: 2026-12-03
+Last verified: 2026-12-16
 
 Never attach customer data, private screens or credentials; uploaded asset URLs are shareable.
 
@@ -9,9 +9,14 @@ Never attach customer data, private screens or credentials; uploaded asset URLs 
    (`--color-scheme dark`) and phone (`--viewport-size 390,844`), `--full-page`. Look at
    each PNG before uploading. No browser to capture with: say so under the body's `Before and after`.
 
-2. **Upload** with GitHub CLI native attachments. Check that `gh pr create --help` lists
-   `--attach` (verified on `gh` 2.106.0); otherwise update `gh`, or report screenshots pending.
-   Reference the local files in the body's `Before and after` table and pass each one:
+2. **Upload.**
+   - Multi-viewport before/after sets, walkthrough videos or interactive before/after sliders:
+     publish as a `Visual diff` PR artifact per [artifacts.md](artifacts.md) and link it under
+     the body's `Before and after`.
+   - A single simple screenshot, or when PR artifacts are unavailable: attach inline with GitHub
+     CLI native attachments. Check that `gh pr create --help` lists `--attach` (verified on `gh`
+     2.107.0); otherwise update `gh`, or report screenshots pending. Reference the local files in
+     the body's `Before and after` table and pass each one:
 
    ```markdown
    | Before | After |

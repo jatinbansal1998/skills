@@ -16,10 +16,10 @@ this skill, they win.
 ## Hard rules
 
 - **Never a draft.** Never pass `--draft`, override tools that default to it, and `gh pr ready` any draft that slipped through.
-- Never PR from or commit to the base branch: on it, `git switch -c <branch>` (the new branch keeps every commit), then `git branch -f <base> origin/<base>` so the base holds none of the work. Only move the base once `git log origin/<base>..<branch>` lists all of it. Pick the base from the repo (`gh repo view --json defaultBranchRef`, or the branch recent merged PRs target when it differs: `gh pr list --state merged -L 10 --json baseRefName`) and state it.
+- Never PR from or commit to the base branch: on it, `git switch -c <branch>`, verify `git log origin/<base>..<branch>` lists every commit, then `git branch -f <base> origin/<base>`. Pick the base from `gh repo view --json defaultBranchRef` (or `gh pr list --state merged -L 10 --json baseRefName` when recent PRs target another branch) and state it.
 - Never `--no-verify`. A failing hook is a failing check. Never turn a check green by relaxing an assertion, adding a retry, widening a timeout, skipping a test or re-running a flaky one: a flake is a defect to fix or report. Name any test weakened for another reason under the body's `What the tests cover`.
-- Open and update PRs with `gh` (step 4, or `gh stack` per [references/stacks.md](references/stacks.md)), never a harness's own PR tool such as T3 Code's `pull_request_create` or `pull_request_update`: they cannot assign or attach, and a tool opening the PR does not replace this skill's title, body and intent check. If the harness tracks PRs, link the PR with its tool afterwards (T3 Code: `link_pull_request`).
-- Screenshots go on a PR with `--attach` ([references/screenshots.md](references/screenshots.md)). Never tell the user an upload is impossible without that file's `--help` check.
+- Open and update PRs with `gh` (step 4, or `gh stack` per [references/stacks.md](references/stacks.md)), never a harness PR tool (e.g. T3 Code's `pull_request_create`/`pull_request_update`, which skip assign, attach and this skill's checks). If the harness tracks PRs, link the PR afterwards (T3 Code: `link_pull_request`).
+- Screenshots go in a PR artifact ([references/artifacts.md](references/artifacts.md)) or inline with `--attach` ([references/screenshots.md](references/screenshots.md)). Never claim an upload is impossible without checking `--help`.
 
 ## Title
 
@@ -31,12 +31,10 @@ Say why the change matters, ≤72 chars:
 
 ```markdown
 ## Why
-<1–3 sentences: the problem in the user's terms, from the session's first prompt and
-corrections ("Reports were being committed to git and bloating the repo", not "This PR adds a
-gitignore entry"). A PR that changes no behaviour (refactor, cleanup) opens with
-`No behaviour change:`, so the reviewer checks the mechanics, not the use case. Linked issues
-or tickets: `Closes #<n>` (or the key) once per issue this PR fully resolves, e.g.
-`Closes #12, closes #15`; `Part of #<n>` for one that a later PR finishes.>
+<1–3 sentences in the user's terms from the session's prompt/corrections ("Reports were bloating
+git", not "Adds a gitignore entry"). No-behaviour-change PRs (refactor, cleanup) open with
+`No behaviour change:`. Linked issues: `Closes #<n>` once per resolved issue (e.g.
+`Closes #12, closes #15`); `Part of #<n>` if a later PR finishes it.>
 
 ## What changed
 <short bullets, highest-impact first>
@@ -44,7 +42,7 @@ or tickets: `Closes #<n>` (or the key) once per issue this PR fully resolves, e.
 ## Before and after
 <per output that moved (screen, log line, metric with unit, command result, behaviour under a
 condition): the input, the old output, the new. Quote real output from this session; label a
-sketch illustrative. Screens: references/screenshots.md. Omit when output is unchanged.>
+sketch illustrative. Screens/diagrams/heavy diffs: references/screenshots.md, references/artifacts.md. Omit when output is unchanged.>
 
 ## Risk and rollout
 <only when deploying needs more than a plain deploy (migration, config/env change, deploy order,
@@ -70,16 +68,17 @@ nothing was>
 - Coverage rows describe behaviour, not methods:
   ❌ `| testValidateZeroQty | passes | regression |`
   ✅ `| Quantity is 0 (failed before) | Rejected with 400; broker never called | Zero-quantity orders reaching the broker |`
-- Over about 8 rows: keep the rows for the riskiest change in view and fold the rest into `<details><summary>N more cases</summary>`, a blank line, the table, a blank line, `</details>`; without the blank lines GitHub shows the table as raw text.
+- Over about 8 rows: keep the riskiest rows in the body and publish the full table as a `Test report` artifact ([references/artifacts.md](references/artifacts.md)); fold into `<details>` (with blank lines around the table) only as fallback.
 - Tests-only PR: the coverage table carries the body, "Why" names the risk that had no test, and "Before and after" holds only coverage figures a tool reported (JaCoCo, coverage.py).
 - A repo PR template is the structure when one exists: fill these sections into its headings, tick only true checklist items.
 - Never paste customer data.
-- End with `Created with <model> in <harness>, using skills: <skills>.`, using the model names the harness reports (subagents included), or only the harness if unknown. On Claude Code, `<skills>` is what `python3 -I ~/.agents/skills/github-pr/scripts/skills_used.py` prints, run from the directory the session started in: the skills this session and its subagents loaded, minus github-pr. Elsewhere, or if it fails, list the skills you loaded. Nothing loaded: drop `, using skills: …`. This line replaces a `Co-Authored-By` trailer: never add one.
+- End with `Created with <model> in <harness>, using skills: <skills>.` using the model names the harness reports (subagents included), or only the harness if unknown. On Claude Code, run `python3 -I ~/.agents/skills/github-pr/scripts/skills_used.py` from the session's start directory (minus github-pr); elsewhere, list loaded skills (drop `, using skills: …` if none). Replaces `Co-Authored-By`: never add one.
 
 ## References
 
 | File | Read when | Holds |
 |---|---|---|
+| [references/artifacts.md](references/artifacts.md) | Cross-layer, flow, schema, state, contract or multi-viewport UI change, >8 test rows, heavy benchmarks, or user asks | Code tours, before/after diagrams/contracts, visual diffs, heavy reports via `gh pr-artifact` |
 | [references/screenshots.md](references/screenshots.md) | The user asks for screenshots, or the change visibly affects UI | Capture, native `--attach` upload, verification |
 | [references/stacks.md](references/stacks.md) | Step 3's intent check finds more than one intent, or the user asks for a stack | Splitting a branch into PRs; raising layers with `gh stack` |
 
@@ -95,7 +94,7 @@ nothing was>
      - A behaviour change and the refactor it needs are two intents, the refactor first.
      - A change the user might reject on its own (a migration, a config or deploy change, dropping a feature, changing a default) is its own intent.
      - More than one intent: split per [references/stacks.md](references/stacks.md) instead of steps 4–5. One PR only when the user says so.
-4. Push (`git push --force-with-lease` after rebasing a pushed branch, never `--force`), then `gh pr create --assignee @me --title "..." --body-file <file>`.
+4. Push (`git push --force-with-lease` after rebasing a pushed branch, never `--force`), then `gh pr create --assignee @me --title "..." --body-file <file>`. Publish any PR artifacts ([references/artifacts.md](references/artifacts.md)) and link them in the body.
    - Reviewers: none by hand when the repo has `CODEOWNERS`; otherwise only ones the user names.
    - Labels: only when recent merged PRs carry them, and only from `gh label list`.
 5. On lines a reviewer would question (a deliberate retry, an odd ordering, a workaround), leave a PR review comment saying why: `gh api 'repos/{owner}/{repo}/pulls/<n>/comments' -f body='<why>' -f commit_id="$(git rev-parse HEAD)" -f path=<file> -F line=<line> -f side=RIGHT`.
@@ -109,4 +108,4 @@ nothing was>
 
 ## Updating an open PR
 
-The body describes the branch as it is now. After pushes that change what the PR does, what its tests cover or how it was checked, rewrite the stale sections with `gh pr edit <pr-url> --body-file <file>`. Keep the footer's skills and add new ones the script prints.
+The body describes the branch as it is now. After pushes that change what the PR does, what its tests cover or how it was checked, rewrite the stale sections with `gh pr edit <pr-url> --body-file <file>` and republish affected PR artifacts under the same name. Keep the footer's skills and add new ones the script prints.

@@ -15,6 +15,29 @@ Agent skills for Claude Code, Codex and other agents that read `SKILL.md`.
 
 ## Install
 
+With the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh skill install jatinbansal1998/skills --scope user                              # interactive
+gh skill install jatinbansal1998/skills github-pr --scope user --agent universal  # one skill
+gh skill install jatinbansal1998/skills --all --scope user --agent universal      # every skill
+```
+
+For Claude Code, also pass `--agent claude-code` (Claude Code reads `~/.claude/skills`, while
+`pr-review-guide`, `agent-retrospective` and `github-pr` run helper scripts from `~/.agents/skills/`,
+which `--agent universal` populates).
+
+`github-pr` uses GitHub's official `gh-pr-artifact` and `gh-stack` extensions and skills for PR
+artifacts and stacked PRs:
+
+```bash
+gh extension install github/gh-pr-artifact
+gh extension install github/gh-stack
+gh skill install github/gh-pr-artifact gh-pr-artifact --scope user --agent universal
+gh skill install github/gh-stack gh-stack --scope user --agent universal
+# Add --agent claude-code for Claude Code too.
+```
+
 With the [`skills` CLI](https://github.com/vercel-labs/skills):
 
 ```bash
@@ -24,13 +47,8 @@ npx skills add jatinbansal1998/skills -g -a claude-code -a codex -s github-pr   
 npx skills add jatinbansal1998/skills -g -a claude-code -a codex --skill '*' -y    # every skill, for Claude Code
 ```
 
-The CLI's agent prompt does not tick Claude Code: it reads `~/.claude/skills`,
-not the shared `~/.agents/skills`. Tick it, or name it with `-a claude-code`.
-
-Use `-g`, and don't pass `-a claude-code` alone (add `-a codex`):
-`pr-review-guide` and `agent-retrospective` run their scripts from
-`~/.agents/skills/`, which a project install, or a global one for Claude Code
-only, does not create.
+The `skills` CLI's agent prompt does not tick Claude Code: tick it, or pass both `-a claude-code`
+and `-a codex` with `-g` so both `~/.claude/skills/` and `~/.agents/skills/` are populated.
 
 ## Develop
 
