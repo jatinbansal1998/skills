@@ -25,8 +25,14 @@ Request Artifacts), tell the user and fall back to the PR body (`--attach` or `<
 
 ## Picking and writing artifacts
 
-Pick 1–2 formats below only when they explain how the change works better than prose—treat the
-table as examples, not a checklist:
+The goal is for someone who neither wrote the code nor remembers the requirements to digest what
+is happening and form an opinion on every behaviour change—especially on backend PRs, where there
+is no visual output and behaviour shifts are harder to judge from a diff.
+
+Use whatever format communicates that best (decision or edge-case matrix, before/after data trace,
+interactive HTML explorer, diagram, walkthrough). Do not limit yourself to the table below—treat
+it as common starting ideas, not a checklist or closed list, and skip artifacts when the PR body
+already makes the change clear:
 
 | Change | Suggested name | Format |
 |---|---|---|
