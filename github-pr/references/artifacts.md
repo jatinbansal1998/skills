@@ -31,15 +31,18 @@ is visual, diagrammatic, interactive or long:
 
 | Change | Suggested name | Format |
 |---|---|---|
+| Cross-layer or multi-file change where alphabetical diff order hides the core logic | `Code tour` | Markdown reading order (start here → core change → boilerplate to skim), key files/symbols and where the risky logic sits |
 | Call flow, async/retry, webhook, auth or service-to-service change | `Flow diff` | Markdown with **Before** and **After** Mermaid `sequenceDiagram` (or `flowchart`) |
 | Database migration or schema change | `Schema diff` | Markdown with **Before** and **After** Mermaid `erDiagram` |
 | Lifecycle or state machine change | `State diff` | Markdown with **Before** and **After** Mermaid `stateDiagram-v2` |
+| HTTP/gRPC/event/webhook contract change with multiple endpoints or status cases | `Contract diff` | Markdown with **Before** and **After** request/response or event payload examples across success and error cases |
 | Multi-viewport UI change, video or layout rework | `Visual diff` | Interactive HTML before/after slider (base64-inlined images; HTML artifacts reject `--attach`) or Markdown with `--attach` screenshots/videos |
-| Large backend output (SQL `EXPLAIN` plans, big payloads, latency/throughput benchmarks) | `Benchmarks` or `Before and after` | Markdown tables/diffs or interactive HTML chart |
+| Large backend output (SQL `EXPLAIN` plans, latency/throughput benchmarks) | `Benchmarks` or `Before and after` | Markdown tables/diffs or interactive HTML chart |
 | More than ~8 test coverage cases | `Test report` | Full Markdown coverage table (keep the riskiest rows in the PR body) |
 
-Artifact names are free-form titles (not reserved by GitHub); avoid all-digit names. Never draw a
-trivial diagram for a small fix, rename or config tweak.
+Artifact names are free-form titles (not reserved by GitHub); avoid all-digit names. Scope diagrams
+to the touched path (never the whole system) and call out the exact arrows, tables, columns or
+transitions that changed. Never draw a trivial diagram for a small fix, rename or config tweak.
 
 ## Link and refresh
 
