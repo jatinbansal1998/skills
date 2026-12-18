@@ -15,6 +15,7 @@
     "./pr-review-guide",
     "./requirements-doc",
     "./sudo-handoff",
+    "./verify-change",
     "./writing-tests"
   ]
 }
