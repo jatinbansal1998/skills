@@ -98,7 +98,7 @@ nothing was>
    - Reviewers: none by hand when the repo has `CODEOWNERS`; otherwise only ones the user names.
    - Labels: only when recent merged PRs carry them, and only from `gh label list`.
 5. On lines a reviewer would question (a deliberate retry, an odd ordering, a workaround), leave a PR review comment saying why: `gh api 'repos/{owner}/{repo}/pulls/<n>/comments' -f body='<why>' -f commit_id="$(git rev-parse HEAD)" -f path=<file> -F line=<line> -f side=RIGHT`.
-6. `gh pr checks <pr-url> --watch --fail-fast`. Read each failure's log (`gh run view <run-id> --log-failed`; the run ID is in the check's link), then fix and push until green. A failure the base's latest CI run has too is pre-existing: leave it and tell the user why. Never report while a check is pending: after a failure, `gh pr checks <pr-url> --watch` without `--fail-fast` waits for the rest.
+6. Watch the PR's CI checks until none are pending — use the harness's native PR watcher if it has one, else `gh pr checks <pr-url> --watch --fail-fast` (drop `--fail-fast` after a failure to wait for the rest). Read failures (`gh run view <run-id> --log-failed`), fix and push until green. Leave failures the base's latest CI has too and say why.
 7. Review-bot comments are claims: check each against the code, then fix it or reply why (`gh api 'repos/{owner}/{repo}/pulls/<n>/comments/<databaseId>/replies' -f body='<reply>'`), and resolve its thread. If a bot the repo uses (recent PRs show it) has not reviewed yet, say the PR waits on it. Report the URL with the result.
 
    ```bash
