@@ -72,7 +72,7 @@ nothing was>
 - Tests-only PR: the coverage table carries the body, "Why" names the risk that had no test, and "Before and after" holds only coverage figures a tool reported (JaCoCo, coverage.py).
 - A repo PR template is the structure when one exists: fill these sections into its headings, tick only true checklist items.
 - Never paste customer data.
-- End with `Created with <model> in <harness>, using skills: <skills>.` using the model names the harness reports (subagents included), or only the harness if unknown. On Claude Code, run `python3 -I ~/.agents/skills/github-pr/scripts/skills_used.py` from the session's start directory (minus github-pr); elsewhere, list loaded skills (drop `, using skills: …` if none). Replaces `Co-Authored-By`: never add one.
+- End with `Created with <model> in <harness>, using skills: <skills>.` using the model names the harness reports (subagents included), or only the harness if unknown. On Claude Code or Antigravity, run `python3 -I ~/.agents/skills/github-pr/scripts/skills_used.py` from the session's start directory (minus github-pr); elsewhere, list loaded skills (drop `, using skills: …` if none). Replaces `Co-Authored-By`: never add one.
 
 ## References
 
