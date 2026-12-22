@@ -24,6 +24,8 @@ Otherwise work them out, then propose recording what you used (below).
 ## Run it
 
 - Run the checks first. A red check stops here.
+- For wording-only edits, the repo's checks are enough; skip the real run and the
+  failing input.
 - Run the real program (built binary, installed CLI, running service, the page
   in a browser) through the part that changed. Passing tests do not show that
   the feature works.
