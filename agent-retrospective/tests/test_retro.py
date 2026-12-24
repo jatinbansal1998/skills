@@ -70,10 +70,6 @@ class InventoryTests(unittest.TestCase):
         self.assertIn("Detailed final reply", output.getvalue())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ToolCallTests(unittest.TestCase):
     """--tools reads Bash calls from Claude Code and exec calls from Codex."""
 
@@ -83,7 +79,7 @@ class ToolCallTests(unittest.TestCase):
         self.codex = self.tmp / "codex"
         self.claude.mkdir()
         self.codex.mkdir()
-        self.enterContext(patch.dict(retro.ROOTS, {"Claude Code": self.claude, "Codex": self.codex}))
+        self.enterContext(patch.dict(retro.ROOTS, {"Claude Code": self.claude, "Codex": self.codex}, clear=True))
 
     def write_claude(self, *calls: tuple[str, str, bool]) -> None:
         lines = []
@@ -145,7 +141,8 @@ class ToolCallTests(unittest.TestCase):
 
     def test_short_secrets_in_headers_json_and_quotes_are_redacted(self) -> None:
         for line in ['curl -H "Authorization: Bearer s3cret" x', '{"api_key": "s3cret"}',
-                     'PASSWORD="s3 cret" run', "curl 'https://x/?token=s3cret&q=1'"]:
+                     "{'api_key': 's3cret'}", 'access-token: s3cret', 'https://u:s3cret@host/x',
+                     'PASSWORD = "s3 cret" run', "curl 'https://x/?token=s3cret&q=1'"]:
             self.assertNotIn("s3", retro.redact(line), line)
 
     def test_calls_before_the_window_are_left_out(self) -> None:
@@ -175,7 +172,7 @@ class SkillUseTests(unittest.TestCase):
         self.skills = skills
         self.claude.mkdir()
         self.codex.mkdir()
-        self.enterContext(patch.dict(retro.ROOTS, {"Claude Code": self.claude, "Codex": self.codex}))
+        self.enterContext(patch.dict(retro.ROOTS, {"Claude Code": self.claude, "Codex": self.codex}, clear=True))
         self.enterContext(patch.object(retro, "SKILL_ROOTS", (skills,)))
 
     def write(self, path: Path, *records: dict) -> None:
@@ -223,3 +220,176 @@ class SkillUseTests(unittest.TestCase):
         output = self.run_skills()
         self.assertIn("sessions read: 1", output)
         self.assertIn("Loaded: github-pr 1\n", output)
+
+
+class AntigravityTests(unittest.TestCase):
+    """Antigravity transcripts work across inventory, --show, --tools, and --skills."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(self.enterContext(__import__("tempfile").TemporaryDirectory()))
+        self.ag = self.tmp / "ag"
+        self.claude = self.tmp / "claude"
+        self.codex = self.tmp / "codex"
+        self.gemini_skills = self.tmp / ".gemini" / "config" / "skills"
+        for rel in ("github-pr/SKILL.md", "github-pr/references/stacks.md", "doc-style/SKILL.md"):
+            p = self.gemini_skills / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("x")
+        for d in (self.ag, self.claude, self.codex):
+            d.mkdir(parents=True)
+        self.enterContext(patch.dict(retro.ROOTS, {
+            "Claude Code": self.claude,
+            "Codex": self.codex,
+            "Antigravity": self.ag,
+        }, clear=True))
+        self.enterContext(patch.object(retro, "SKILL_ROOTS", (self.gemini_skills,)))
+
+    def write_transcript(self, conv_id: str, records: list[dict], filename: str = "transcript_full.jsonl") -> Path:
+        path = self.ag / conv_id / ".system_generated" / "logs" / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(json.dumps(r) for r in records))
+        return path
+
+    def run_cli(self, *args: str) -> str:
+        output = io.StringIO()
+        with patch.object(sys, "argv", [str(SCRIPT), *args]), patch.object(
+            retro, "history_heads", return_value={}
+        ), contextlib.redirect_stdout(output):
+            retro.main()
+        return output.getvalue()
+
+    def test_inventory_prefers_full_transcript_and_unwraps_user_request(self) -> None:
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        compact = [
+            {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": now,
+             "content": "<USER_REQUEST>\n<t3_code_instructions>truncated..."},
+        ]
+        full = [
+            {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": now,
+             "content": "<USER_REQUEST>\n<t3_code_instructions>rules</t3_code_instructions>\n<user_request>\nAudit skill triggers\n</user_request>\n</USER_REQUEST>"},
+            {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": now, "content": "Audited 3 skills."},
+        ]
+        self.write_transcript("conv-1", compact, "transcript.jsonl")
+        full_path = self.write_transcript("conv-1", full, "transcript_full.jsonl")
+
+        inv = self.run_cli()
+        self.assertIn("sessions: 1 | shown: 1", inv)
+        self.assertIn("[Antigravity] Audit skill triggers", inv)
+        self.assertNotIn("t3_code_instructions", inv)
+
+        shown = self.run_cli("--show", str(full_path))
+        self.assertIn("you: Audit skill triggers", shown)
+        self.assertIn("Last reply: Audited 3 skills.", shown)
+
+    def test_tools_reads_run_command_strips_header_and_respects_window(self) -> None:
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        old = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat().replace("+00:00", "Z")
+        records = [
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "exit_code": 127, "created_at": now,
+             "content": "Created At: 2026-12-24\nCompleted At: 2026-12-24\nCommand exited with code 127.\n\nCommand output:\nzsh:1: command not found: jq"},
+            {"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": now,
+             "tool_calls": [{"name": "run_command", "args": {"CommandLine": "cd repo && jq . a.json"}}]},
+            {"step_index": 3, "type": "PLANNER_RESPONSE", "created_at": old,
+             "tool_calls": [{"name": "run_command", "args": {"CommandLine": "git status"}}]},
+            {"step_index": 4, "type": "GENERIC", "status": "DONE", "exit_code": 0, "created_at": old,
+             "content": "On branch main"},
+        ]
+        self.write_transcript("conv-tools", records)
+        out = self.run_cli("--tools")
+        self.assertIn("== Antigravity: 1 calls, 1 with an error", out)
+        self.assertIn("Missing commands: jq 1", out)
+        self.assertNotIn("Created At:", out)
+
+    def test_skills_counts_slash_reads_and_rolls_up_subagent(self) -> None:
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        parent = [
+            {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": now,
+             "content": '<USER_REQUEST>ship it</USER_REQUEST>\n<SKILL>The user invoked the "github-pr" skill.</SKILL>'},
+            {"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": now, "tool_calls": [
+                {"name": "read_file", "args": {"Path": str(self.gemini_skills / "github-pr/references/stacks.md")}},
+                {"name": "invoke_subagent", "args": {"TypeName": "research"}},
+            ]},
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "created_at": now, "content": "stacks"},
+            {"step_index": 3, "type": "GENERIC", "status": "DONE", "created_at": now,
+             "content": '{"conversationId": "conv-child"}'},
+        ]
+        child = [
+            {"step_index": 0, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "created_at": now, "content": "check doc"},
+            {"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": now, "content": "checked", "tool_calls": [
+                {"name": "read_file", "args": {"Path": str(self.gemini_skills / "doc-style/SKILL.md")}},
+            ]},
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "created_at": now, "content": "ok"},
+        ]
+        self.write_transcript("conv-parent", parent)
+        self.write_transcript("conv-child", child)
+
+        out = self.run_cli("--skills")
+        self.assertIn("sessions read: 1", out)
+        self.assertIn("github-pr 1", out)
+        self.assertIn("doc-style 1", out)
+        self.assertIn("github-pr: read references/stacks.md 1", out)
+        # Real Antigravity subagent (SYSTEM_MESSAGE + PLANNER_RESPONSE, no USER_INPUT) is excluded from inventory.
+        inv = self.run_cli()
+        self.assertIn("sessions: 1 | shown: 1", inv)
+
+    def test_tools_parses_exit_code_from_content_and_handles_header_only_failure(self) -> None:
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        records = [
+            {"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": now, "tool_calls": [
+                {"name": "run_command", "args": {"CommandLine": "git status"}},
+                {"name": "run_command", "args": {"CommandLine": '"source .env && cargo test'}},
+            ]},
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "created_at": now,
+             "content": "Created At: 2026-12-24\nCompleted At: 2026-12-24\nCommand exited with code 1.\n\nCommand output:\n"},
+            {"step_index": 3, "type": "GENERIC", "status": "DONE", "created_at": now,
+             "content": "Created At: 2026-12-24\nCommand exited with code 101.\n\nCommand output:\nerror[E0425]"},
+        ]
+        self.write_transcript("conv-no-exit-field", records)
+        out = self.run_cli("--tools")
+        self.assertIn("== Antigravity: 2 calls, 2 with an error", out)
+        self.assertIn("cargo test", out)
+        self.assertNotIn("Created At:", out)
+
+    def test_skills_handles_windows_paths_subagent_across_window_and_relative_show(self) -> None:
+        now = datetime.now(timezone.utc)
+        now_s = now.isoformat().replace("+00:00", "Z")
+        old_s = (now - timedelta(days=30)).isoformat().replace("+00:00", "Z")
+        parent_path = self.write_transcript("conv-win", [
+            {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": old_s,
+             "content": "<USER_REQUEST>launch child</USER_REQUEST>"},
+            {"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": old_s,
+             "tool_calls": [{"name": "invoke_subagent", "args": {}}]},
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "created_at": old_s,
+             "content": '{"conversationId": "conv-win-child"}'},
+            {"step_index": 3, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": now_s,
+             "content": "<USER_REQUEST>follow\u2028up</USER_REQUEST>\n<SKILL>The path to the skill file is:\n  C:\\Users\\My Name\\.gemini\\config\\skills\\doc-style\\SKILL.md\n</SKILL>"},
+            {"step_index": 4, "type": "PLANNER_RESPONSE", "created_at": now_s, "content": "done"},
+        ])
+        self.write_transcript("conv-win-child", [
+            {"step_index": 0, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "created_at": now_s, "content": "sub"},
+            {"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": now_s, "tool_calls": [
+                {"name": "read_file", "args": {"Path": r"C:\Users\My Name\.gemini\config\skills\github-pr\SKILL.md"}},
+                {"name": "read_file", "args": {"Path": r"C:\Users\My Name\.gemini\config\skills\github-pr\references\stacks.md"}},
+            ]},
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "created_at": now_s, "content": "ok"},
+            {"step_index": 3, "type": "GENERIC", "status": "DONE", "created_at": now_s, "content": "ok"},
+        ])
+        out = self.run_cli("--skills")
+        self.assertIn("sessions read: 1", out)
+        self.assertIn("doc-style 1", out)
+        self.assertIn("github-pr 1", out)
+        self.assertIn("github-pr: read references/stacks.md 1", out)
+
+        rel_cwd = parent_path.parent
+        orig_cwd = Path.cwd()
+        try:
+            __import__("os").chdir(rel_cwd)
+            shown = self.run_cli("--show", "transcript_full.jsonl")
+        finally:
+            __import__("os").chdir(orig_cwd)
+        self.assertIn("[Antigravity]", shown)
+        self.assertIn("you: follow up", shown)
+
+
+if __name__ == "__main__":
+    unittest.main()
