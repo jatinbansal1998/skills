@@ -10,7 +10,7 @@ import re
 import socket
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 ROOTS = {
@@ -18,12 +18,23 @@ ROOTS = {
     "Codex": Path.home() / ".codex" / "sessions",
     "Grok": Path.home() / ".grok" / "sessions",
     "Grok (T3)": Path.home() / ".t3" / "grok" / "sessions",
+    "Antigravity": Path.home() / ".gemini" / "antigravity" / "brain",
+    "Antigravity (CLI)": Path.home() / ".gemini" / "antigravity-cli" / "brain",
+    "Antigravity (T3)": Path.home() / ".t3" / "userdata" / "providers" / "antigravity",
 }
+ANTIGRAVITY_SOURCES = ("Antigravity", "Antigravity (CLI)", "Antigravity (T3)")
 INJECTED_PROMPTS = ("# AGENTS.md instructions", "<skill>", "<environment_context>")
 HELPER_PROMPTS = (
     "You generate concise git branch names",
     "Generate a title that will help the user",
 )
+T3_USER_REQUEST = re.compile(r"<user_request>(.*?)</user_request>", re.S)
+AG_USER_REQUEST = re.compile(r"<USER_REQUEST>(.*?)</USER_REQUEST>", re.S)
+AG_SLASH_SKILL = re.compile(r'the\s+(?:"([^"]+)"|\(([^)]+)\))\s+skill')
+AG_SLASH_PATH = re.compile(r"The path to the skill file is:\s*\n\s*(.+?)(?:\n|</SKILL>|$)")
+AG_SUBAGENT_ID = re.compile(r'"conversationId"\s*:\s*"([^"]+)"')
+AG_EXIT_CODE = re.compile(r"^Command exited with code (\d+)\.?$", re.M)
+AG_HEADER_LINE = re.compile(r"^(?:Created At:|Completed At:|Command exited with code \d+\.?|Command output:)\s*$|^Created At: |^Completed At: ")
 
 
 @dataclass
@@ -57,18 +68,31 @@ def text(value: object) -> str:
     return ""
 
 
-def when(value: object) -> datetime:
+def when(value: object) -> datetime | None:
+    if isinstance(value, bool):
+        return None
     if isinstance(value, (int, float)):
         if value > 10_000_000_000:
             value /= 1000
-        return datetime.fromtimestamp(value, timezone.utc)
-    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        try:
+            return datetime.fromtimestamp(value, timezone.utc)
+        except (OSError, OverflowError, ValueError):
+            return None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)
 
 
 def add(session: Session, stamp: object, speaker: str, message: object, since: datetime) -> None:
     if not stamp:
         return
     moment = when(stamp)
+    if moment is None:
+        return
     body = text(message)
     key = (moment, speaker, body)
     text_key = (speaker, body)
@@ -78,38 +102,110 @@ def add(session: Session, stamp: object, speaker: str, message: object, since: d
         session.turns.append((moment, speaker, body))
 
 
+def is_antigravity(source: str) -> bool:
+    return source.startswith("Antigravity")
+
+
+def antigravity_transcripts(root: Path) -> list[Path]:
+    """Return one transcript per conversation dir, preferring transcript_full.jsonl."""
+    by_dir: dict[Path, Path] = {}
+    for path in root.rglob("transcript*.jsonl"):
+        if path.name == "transcript_full.jsonl" or (path.name == "transcript.jsonl" and path.parent not in by_dir):
+            by_dir[path.parent] = path
+    return sorted(by_dir.values())
+
+
+def ordered_records(path: Path) -> list[dict]:
+    items = list(records(path))
+    return [
+        record
+        for _, record in sorted(
+            enumerate(items),
+            key=lambda pair: (
+                (0, pair[1]["step_index"], pair[0])
+                if isinstance(pair[1].get("step_index"), int) and not isinstance(pair[1].get("step_index"), bool)
+                else (1, pair[0], pair[0])
+            ),
+        )
+    ]
+
+
+def antigravity_prompt(content: str) -> str:
+    outer = AG_USER_REQUEST.search(content)
+    scope = outer.group(1) if outer else content
+    inner = T3_USER_REQUEST.search(scope)
+    if inner:
+        return inner.group(1).strip()
+    return scope.strip()
+
+
+def decode_arg(raw: object) -> str:
+    if not isinstance(raw, str):
+        return ""
+    try:
+        decoded = json.loads(raw)
+    except json.JSONDecodeError:
+        if raw.startswith('"'):
+            return raw[1:].replace("\\n", "\n")
+        return raw
+    if decoded is None:
+        return ""
+    return decoded if isinstance(decoded, str) else raw
+
+
+def strip_antigravity_header(output: str) -> str:
+    lines = output.splitlines()
+    start = 0
+    while start < len(lines) and (not lines[start].strip() or AG_HEADER_LINE.match(lines[start])):
+        start += 1
+    return "\n".join(lines[start:]) if start < len(lines) else ""
+
+
 def read(path: Path, source: str, since: datetime) -> Session:
     session = Session(path, source)
-    with path.open(encoding="utf-8", errors="replace") as stream:
-        for line in stream:
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+    if is_antigravity(source):
+        items = ordered_records(path)
+        # Real Antigravity subagents have no USER_INPUT (only SYSTEM_MESSAGE + PLANNER_RESPONSE).
+        first_user = next((r for r in items if r.get("type") == "USER_INPUT"), None)
+        if first_user is None or first_user.get("source") not in (None, "", "USER_EXPLICIT"):
+            return Session(path, source)
+        for record in items:
             kind = record.get("type")
-            if kind == "session_meta":
-                session.cwd = record.get("payload", {}).get("cwd")
-            elif kind == "ai-title":
-                session.title = record.get("aiTitle")
-            elif source == "Claude Code" and kind in ("user", "assistant") and not record.get("isSidechain"):
-                if kind == "user" and record.get("turnOrigin") not in ("human", "sdk"):
+            if kind == "USER_INPUT":
+                if record.get("source") not in (None, "", "USER_EXPLICIT"):
                     continue
-                add(session, record.get("timestamp"), "you" if kind == "user" else "agent", record.get("message", {}).get("content"), since)
-                session.cwd = record.get("cwd", session.cwd)
-            elif source == "Codex":
-                payload = record.get("payload", {})
-                if kind == "response_item" and payload.get("type") == "message" and payload.get("role") in ("user", "assistant"):
-                    add(session, record.get("timestamp"), "you" if payload["role"] == "user" else "agent", payload.get("content"), since)
-                elif kind == "event_msg" and payload.get("type") == "item_completed":
-                    item = payload.get("item", {})
-                    if item.get("type") in ("UserMessage", "AgentMessage"):
-                        add(session, record.get("timestamp"), "you" if item["type"] == "UserMessage" else "agent", item.get("content"), since)
-                session.cwd = payload.get("cwd", session.cwd)
-            elif source.startswith("Grok"):
-                if kind in ("user", "assistant"):
-                    add(session, record.get("timestamp"), "you" if kind == "user" else "agent", record.get("message", record.get("content")), since)
-                elif "prompt" in record:
-                    add(session, record.get("timestamp"), "you", record["prompt"], since)
+                prompt = antigravity_prompt(str(record.get("content") or ""))
+                add(session, record.get("created_at"), "you", prompt, since)
+            elif kind == "PLANNER_RESPONSE" and record.get("content"):
+                add(session, record.get("created_at"), "agent", record.get("content"), since)
+        session.turns.sort()
+        return session
+    for record in records(path):
+        kind = record.get("type")
+        payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+        message = record.get("message") if isinstance(record.get("message"), dict) else {}
+        if kind == "session_meta":
+            session.cwd = payload.get("cwd")
+        elif kind == "ai-title":
+            session.title = record.get("aiTitle")
+        elif source == "Claude Code" and kind in ("user", "assistant") and not record.get("isSidechain"):
+            if kind == "user" and record.get("turnOrigin") not in ("human", "sdk"):
+                continue
+            add(session, record.get("timestamp"), "you" if kind == "user" else "agent", message.get("content"), since)
+            session.cwd = record.get("cwd", session.cwd)
+        elif source == "Codex":
+            if kind == "response_item" and payload.get("type") == "message" and payload.get("role") in ("user", "assistant"):
+                add(session, record.get("timestamp"), "you" if payload["role"] == "user" else "agent", payload.get("content"), since)
+            elif kind == "event_msg" and payload.get("type") == "item_completed":
+                item = payload.get("item") if isinstance(payload.get("item"), dict) else {}
+                if item.get("type") in ("UserMessage", "AgentMessage"):
+                    add(session, record.get("timestamp"), "you" if item["type"] == "UserMessage" else "agent", item.get("content"), since)
+            session.cwd = payload.get("cwd", session.cwd)
+        elif source.startswith("Grok"):
+            if kind in ("user", "assistant"):
+                add(session, record.get("timestamp"), "you" if kind == "user" else "agent", record.get("message", record.get("content")), since)
+            elif "prompt" in record:
+                add(session, record.get("timestamp"), "you", record["prompt"], since)
     session.turns.sort()
     return session
 
@@ -125,10 +221,15 @@ def sessions(hours: float) -> list[Session]:
     for source, root in ROOTS.items():
         if not root.exists():
             continue
-        has_chat_history = any(root.rglob("chat_history.jsonl"))
-        for path in root.rglob("*.jsonl"):
-            if source.startswith("Grok") and path.name == "prompt_history.jsonl" and has_chat_history:
-                continue
+        if is_antigravity(source):
+            paths = antigravity_transcripts(root)
+        else:
+            has_chat_history = any(root.rglob("chat_history.jsonl"))
+            paths = [
+                path for path in root.rglob("*.jsonl")
+                if not (source.startswith("Grok") and path.name == "prompt_history.jsonl" and has_chat_history)
+            ]
+        for path in paths:
             if path.stat().st_mtime < since.timestamp():
                 continue
             session = read(path, source, since)
@@ -150,12 +251,14 @@ ERROR_KINDS = {
 LONG_TOKEN = re.compile(r"[A-Za-z0-9_\-+/=]{24,}")
 SECRET_WORD = r"\w*(?:TOKEN|KEY|SECRET|PASS|AUTH)\w*"
 SECRETS = (
-    # NAME=value, NAME="a b", ?api_key=value
-    (re.compile(rf"(?i)\b({SECRET_WORD})=(?:\"[^\"]*\"|'[^']*'|[^\s&]+)"), r"\1=<redacted>"),
-    # "api_key": "value"
-    (re.compile(rf'(?i)("{SECRET_WORD}"\s*:\s*)"[^"]*"'), r'\1"<redacted>"'),
-    # Authorization: Bearer value, -H 'X-Api-Key: value'
-    (re.compile(r"(?i)\b(authorization:\s*\w+|bearer|x-[\w-]*(?:key|token|secret)[\w-]*:)\s+[^\s'\"]+"), r"\1 <redacted>"),
+    # NAME=value, NAME = "a b", ?api_key=value
+    (re.compile(rf"(?i)\b({SECRET_WORD})\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s&]+)"), r"\1=<redacted>"),
+    # "api_key": "value" or 'api_key': 'value'
+    (re.compile(rf"""(?i)(["']{SECRET_WORD}["']\s*:\s*)(?:"[^"]*"|'[^']*')"""), r'\1"<redacted>"'),
+    # Authorization: Bearer value, -H 'X-Api-Key: value', access-token: value
+    (re.compile(r"(?i)\b(authorization:\s*\w+|bearer|(?:x-[\w-]*|[\w-]*)(?:api[_-]?key|access[_-]?token|auth[_-]?token|key|token|secret)[\w-]*:)\s+[^\s'\"]+"), r"\1 <redacted>"),
+    # https://user:pass@host
+    (re.compile(r"(://[^/\s:@]+:)[^/\s@]+(@)"), r"\1<redacted>\2"),
 )
 CODEX_EXIT_CODE = re.compile(r'exit_code\W{0,4}:\s*(\d+)')
 # zsh: "(eval):1: command not found: tmux"; bash: "tmux: command not found"; Nu: "Command `tmux` not found".
@@ -215,15 +318,56 @@ def classify(output: str, failed: bool) -> tuple[str | None, str]:
 
 def in_window(record: dict, since: datetime) -> bool:
     """A session file can span weeks; keep only calls made inside the window."""
-    stamp = record.get("timestamp")
-    return not stamp or when(stamp) >= since
+    stamp = record.get("timestamp") or record.get("created_at")
+    if not stamp:
+        return True
+    moment = when(stamp)
+    return moment is not None and moment >= since
+
+
+def antigravity_tool_calls(path: Path, since: datetime) -> list[ToolCall]:
+    items = ordered_records(path)
+    generics = {
+        rec["step_index"]: rec
+        for rec in items
+        if rec.get("type") == "GENERIC" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool)
+    }
+    found: list[ToolCall] = []
+    for rec in items:
+        if rec.get("type") != "PLANNER_RESPONSE" or not isinstance(rec.get("step_index"), int) or isinstance(rec.get("step_index"), bool):
+            continue
+        step_index = rec["step_index"]
+        for offset, call in enumerate(rec.get("tool_calls") or [], start=1):
+            if not isinstance(call, dict) or call.get("name") != "run_command":
+                continue
+            args = call.get("args") if isinstance(call.get("args"), dict) else {}
+            command = decode_arg(args.get("CommandLine") or "")
+            if not command:
+                continue
+            result = generics.get(step_index + offset)
+            stamp_owner = result if (result and (result.get("created_at") or result.get("timestamp"))) else rec
+            if not in_window(stamp_owner, since):
+                continue
+            raw_output = str(result.get("content") or "") if result else ""
+            exit_code = result.get("exit_code") if result else None
+            if exit_code is None and raw_output:
+                code_match = AG_EXIT_CODE.search(raw_output)
+                if code_match:
+                    exit_code = int(code_match.group(1))
+            output = strip_antigravity_header(raw_output) or str((result or {}).get("error") or "")
+            failed = (exit_code is not None and exit_code != 0) or (
+                result is not None and (result.get("status") == "ERROR" or bool(result.get("error")))
+            )
+            kind, line = classify(output[:4000], failed)
+            found.append(ToolCall("Antigravity", command, kind, line))
+    return found
 
 
 def tool_calls(hours: float) -> list[ToolCall]:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
     calls: list[ToolCall] = []
-    claude_root, codex_root = ROOTS["Claude Code"], ROOTS["Codex"]
-    for path in claude_root.rglob("*.jsonl") if claude_root.exists() else []:
+    claude_root, codex_root = ROOTS.get("Claude Code"), ROOTS.get("Codex")
+    for path in claude_root.rglob("*.jsonl") if claude_root and claude_root.exists() else []:
         if path.stat().st_mtime < since.timestamp():
             continue
         pending: dict[str, str] = {}
@@ -238,7 +382,7 @@ def tool_calls(hours: float) -> list[ToolCall]:
                         output = text(part.get("content")) or str(part.get("content", ""))
                         kind, line = classify(output[:4000], bool(part.get("is_error")))
                         calls.append(ToolCall("Claude Code", command, kind, line))
-    for path in codex_root.rglob("*.jsonl") if codex_root.exists() else []:
+    for path in codex_root.rglob("*.jsonl") if codex_root and codex_root.exists() else []:
         if path.stat().st_mtime < since.timestamp():
             continue
         # One exec call can run several commands; its output arrives under the same call_id.
@@ -256,11 +400,19 @@ def tool_calls(hours: float) -> list[ToolCall]:
                     failed = any(code != "0" for code in CODEX_EXIT_CODE.findall(body))
                     kind, line = classify(body, failed)
                     calls.extend(ToolCall("Codex", command, kind, line) for command in commands)
+    for source in ANTIGRAVITY_SOURCES:
+        root = ROOTS.get(source)
+        if not root or not root.exists():
+            continue
+        for path in antigravity_transcripts(root):
+            if path.stat().st_mtime < since.timestamp():
+                continue
+            calls.extend(antigravity_tool_calls(path, since))
     return calls
 
 
 def records(path: Path):
-    with path.open(encoding="utf-8", errors="replace") as stream:
+    with path.open(encoding="utf-8", errors="replace", newline="\n") as stream:
         for line in stream:
             try:
                 record = json.loads(line)
@@ -275,7 +427,7 @@ def history_heads() -> dict[str, collections.Counter[str]]:
     heads: dict[str, collections.Counter[str]] = {}
     for shell, path in files.items():
         if path.exists():
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
             heads[shell] = collections.Counter(command_head(re.sub(r"^: \d+:\d+;", "", line)) for line in lines)
     return heads
 
@@ -309,11 +461,21 @@ def print_tools(calls: list[ToolCall], hours: float) -> None:
 # Skill use (--skills): which installed skills and reference files sessions opened.
 # Only explicit loads and paths in tool-call inputs count: Codex's prompt lists every
 # installed skill's path, and tool outputs (ls, grep) name files nobody read.
-SKILL_ROOTS = tuple(Path.home() / home / "skills" for home in (".agents", ".claude", ".codex"))
-SKILL_FILE = re.compile(r"\.(?:agents|claude|codex)/skills/([\w-]+)/(SKILL\.md|references/[\w./-]+?\.md)")
+SKILL_ROOTS = (
+    Path.home() / ".agents" / "skills",
+    Path.home() / ".claude" / "skills",
+    Path.home() / ".codex" / "skills",
+    Path.home() / ".gemini" / "config" / "skills",
+)
+SKILL_FILE = re.compile(r"(?:\.(?:agents|claude|codex)|\.gemini/config)/skills/([\w-]+)/(SKILL\.md|references/[\w./-]+?\.md)")
 SLASH_COMMAND = re.compile(r"<command-name>/([\w:-]+)</command-name>")
 CODEX_SKILL = re.compile(r"<skill>\s*<name>([\w:-]+)</name>")
 CODEX_CALLS = {"custom_tool_call", "function_call", "local_shell_call"}
+
+
+def find_skill_files(blob: str) -> list[tuple[str, str]]:
+    normalized = blob.replace("\\\\", "/").replace("\\", "/")
+    return SKILL_FILE.findall(normalized)
 
 
 def installed_skill_files() -> dict[str, list[str]]:
@@ -321,7 +483,7 @@ def installed_skill_files() -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
     for root in SKILL_ROOTS:
         for skill in sorted(root.glob("*/SKILL.md")) if root.exists() else []:
-            references = sorted(str(path.relative_to(skill.parent)) for path in skill.parent.glob("references/**/*.md"))
+            references = sorted(path.relative_to(skill.parent).as_posix() for path in skill.parent.glob("references/**/*.md"))
             found.setdefault(skill.parent.name, ["SKILL.md", *references])
     return found
 
@@ -331,13 +493,68 @@ def session_key(path: Path) -> Path:
     return path.parent.parent.with_suffix(".jsonl") if path.parent.name == "subagents" else path
 
 
+def antigravity_conversation_id(path: Path) -> str | None:
+    parts = path.parts
+    if len(parts) >= 4 and parts[-2] == "logs" and parts[-3] == ".system_generated":
+        return parts[-4]
+    return None
+
+
+def antigravity_skill_signals(path: Path, since: datetime) -> tuple[list[tuple[str, str]], list[str]]:
+    """Return ((skill, file), child_conversation_ids) observed in one Antigravity transcript."""
+    items = ordered_records(path)
+    generics = {
+        rec["step_index"]: rec
+        for rec in items
+        if rec.get("type") == "GENERIC" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool)
+    }
+    found: list[tuple[str, str]] = []
+    children: list[str] = []
+    for rec in items:
+        rtype = rec.get("type")
+        inside = in_window(rec, since)
+        if rtype == "USER_INPUT":
+            if not inside:
+                continue
+            content = str(rec.get("content") or "")
+            end_request = content.rfind("</USER_REQUEST>")
+            meta = content[end_request:] if end_request != -1 else ""
+            for block in re.findall(r"<SKILL>(.*?)</SKILL>", meta, re.S):
+                match = AG_SLASH_SKILL.search(block)
+                if match:
+                    found.append((match.group(1) or match.group(2), "SKILL.md"))
+                else:
+                    path_match = AG_SLASH_PATH.search(block)
+                    if path_match:
+                        skill_path = PurePosixPath(path_match.group(1).strip().replace("\\", "/"))
+                        if skill_path.name == "SKILL.md" and skill_path.parent.name:
+                            found.append((skill_path.parent.name, "SKILL.md"))
+        elif rtype == "PLANNER_RESPONSE" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool):
+            step_index = rec["step_index"]
+            for offset, call in enumerate(rec.get("tool_calls") or [], start=1):
+                if not isinstance(call, dict):
+                    continue
+                result = generics.get(step_index + offset)
+                if result is not None and (result.get("status") == "ERROR" or result.get("error")):
+                    continue
+                tool_name = call.get("name")
+                args = call.get("args") if isinstance(call.get("args"), dict) else {}
+                if tool_name == "invoke_subagent" and result is not None:
+                    # Extract parent->child links regardless of window so children that ran inside
+                    # the window roll up to a parent that launched them just before `since`.
+                    children.extend(AG_SUBAGENT_ID.findall(str(result.get("content") or "")))
+                elif inside:
+                    found.extend(find_skill_files(json.dumps(args)))
+    return found, children
+
+
 def opened_skill_files(hours: float) -> tuple[dict[tuple[str, str], set[Path]], int]:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
     opened: dict[tuple[str, str], set[Path]] = collections.defaultdict(set)
     read_sessions: set[Path] = set()
     for source in ("Claude Code", "Codex"):
-        root = ROOTS[source]
-        for path in root.rglob("*.jsonl") if root.exists() else []:
+        root = ROOTS.get(source)
+        for path in root.rglob("*.jsonl") if root and root.exists() else []:
             if path.stat().st_mtime < since.timestamp():
                 continue
             key = session_key(path)
@@ -348,8 +565,38 @@ def opened_skill_files(hours: float) -> tuple[dict[tuple[str, str], set[Path]], 
                 loads, inputs = skill_signals(source, record)
                 for name in loads:
                     opened[(name, "SKILL.md")].add(key)
-                for found in SKILL_FILE.findall(inputs):
+                for found in find_skill_files(inputs):
                     opened[found].add(key)
+
+    ag_signals: dict[Path, list[tuple[str, str]]] = {}
+    ag_by_id: dict[str, Path] = {}
+    ag_parent_id: dict[str, str] = {}
+    for source in ANTIGRAVITY_SOURCES:
+        root = ROOTS.get(source)
+        if not root or not root.exists():
+            continue
+        for path in antigravity_transcripts(root):
+            if path.stat().st_mtime < since.timestamp():
+                continue
+            found, children = antigravity_skill_signals(path, since)
+            ag_signals[path] = found
+            conv_id = antigravity_conversation_id(path)
+            if conv_id:
+                ag_by_id[conv_id] = path
+                for child_id in children:
+                    ag_parent_id[child_id] = conv_id
+
+    for path, found in ag_signals.items():
+        conv_id = antigravity_conversation_id(path)
+        seen_ids: set[str] = set()
+        while conv_id and conv_id in ag_parent_id and conv_id not in seen_ids:
+            seen_ids.add(conv_id)
+            conv_id = ag_parent_id[conv_id]
+        key = ag_by_id.get(conv_id, path) if conv_id else path
+        read_sessions.add(key)
+        for item in found:
+            opened[item].add(key)
+
     return opened, len(read_sessions)
 
 
@@ -376,7 +623,7 @@ def skill_signals(source: str, record: dict) -> tuple[list[str], str]:
 
 
 def print_skills(opened: dict[tuple[str, str], set[Path]], sessions_read: int, hours: float) -> None:
-    print(f"Host: {socket.gethostname()} | window: last {hours:g} hours | Claude Code and Codex sessions read: {sessions_read}")
+    print(f"Host: {socket.gethostname()} | window: last {hours:g} hours | Claude Code, Codex and Antigravity sessions read: {sessions_read}")
     print("Counts are sessions. Only loads and paths in tool calls count, so a skill read by other means is missed.")
     installed = installed_skill_files()
     loaded = collections.Counter({name: len(keys) for (name, file), keys in opened.items() if file == "SKILL.md"})
@@ -393,7 +640,8 @@ def print_skills(opened: dict[tuple[str, str], set[Path]], sessions_read: int, h
 
 
 def source_for(path: Path) -> str:
-    return next((name for name, root in ROOTS.items() if path.is_relative_to(root)), "Unknown agent")
+    resolved = path.expanduser().resolve()
+    return next((name for name, root in ROOTS.items() if resolved.is_relative_to(root.expanduser().resolve())), "Unknown agent")
 
 
 def print_session(item: Session) -> None:

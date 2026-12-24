@@ -1,10 +1,10 @@
 ---
 name: agent-retrospective
 description: >-
-  Review local Claude Code, Codex, Grok, and agent sessions for repeated
-  mistakes, rediscovery, decision loops, and workflow improvements. Use when the
-  user asks for an agent retro or wants rules, skills, tools, or process improved.
-  Not for daily productivity or time tracking.
+  Review local Claude Code, Codex, Antigravity, Grok, and agent sessions for
+  repeated mistakes, rediscovery, decision loops, and workflow improvements.
+  Use when the user asks for an agent retro or wants rules, skills, tools, or
+  process improved. Not for daily productivity or time tracking.
 ---
 
 # Agent retrospective
@@ -21,17 +21,18 @@ python3 -I ~/.agents/skills/agent-retrospective/scripts/retro.py --hours 168
 ```
 
 Use the user's window when supplied. The command's default is seven days. It
-reads local Claude Code, Codex and Grok session directories and
+reads local Claude Code, Codex, Antigravity and Grok session directories and
 prints a compact inventory of the latest 30 sessions, newest first. Inventory
 subjects use actual user prompts, excluding injected AGENTS.md, skill and
 environment blocks; prompts and final replies are shown only with `--show`.
 Use `--limit 100` to include more sessions. It does not save a ledger or report.
 If a provider is absent or unsupported, say so.
 
-The roots are `~/.claude/projects`, `~/.codex/sessions`, `~/.grok/sessions`,
-and `~/.t3/grok/sessions` (Grok run from T3 Code). The collector ignores `CLAUDE_CONFIG_DIR` and
-`CODEX_HOME`: when one is set, say those sessions were not read rather than
-that there were none.
+The roots are defined in `ROOTS` in `scripts/retro.py` (Claude Code, Codex,
+Grok, and Antigravity, including T3 Code directories). The collector ignores
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `ANTIGRAVITY_APP_DATA_DIR`: when one
+points outside those default roots, say those sessions were not read rather
+than that there were none.
 
 To inspect one selected session without dumping the raw log:
 
@@ -45,7 +46,8 @@ To see what agents ran in their shells across all sessions, and what failed:
 python3 -I ~/.agents/skills/agent-retrospective/scripts/retro.py --tools --hours 168
 ```
 
-It summarises Claude Code Bash calls and Codex `exec_command` calls (Grok's are not read)
+It summarises Claude Code Bash calls, Codex `exec_command` calls, and
+Antigravity `run_command` calls (Grok's are not read)
 per agent: top commands (skipping `cd`/`export` set-up), errors by kind and by command with
 one redacted sample each, missing command names, and commands repeated five or more times,
 then the top commands in `~/.zsh_history` and `~/.config/nushell/history.txt` if present (whole
@@ -59,11 +61,11 @@ To see which installed skills and reference files sessions actually opened:
 python3 -I ~/.agents/skills/agent-retrospective/scripts/retro.py --skills --hours 720
 ```
 
-It counts, per skill, the Claude Code and Codex sessions (not Grok's) that loaded it (Skill tool,
-slash command, Codex `<skill>` block) or named one of its files in a tool call. It lists installed
-skills (`~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`) never loaded and, for loaded
-ones, the reference files never read. A skill used monthly looks unused in a week: use a month
-or more. A file never opened is a lead to check, not proof it is useless.
+It counts, per skill, the Claude Code, Codex and Antigravity sessions (not Grok's) that loaded it
+(Skill tool, slash command, Codex `<skill>` block, Antigravity `<SKILL>` block) or named one of its
+files in a tool call, checking installed roots in `SKILL_ROOTS` (`scripts/retro.py`). A skill used
+monthly looks unused in a week: use a month or more. A file never opened is a lead to check, not
+proof it is useless.
 
 Read only the sessions relevant to the review. Do not quote secrets or copy raw
 transcripts into the skill directory. Keep temporary output out of the repo.
@@ -74,6 +76,7 @@ Use a cheap reader to extract facts when there are several sessions:
 
 - Claude parent thread: use Haiku.
 - GPT or Codex parent thread: use GPT-6.1 Terra.
+- Antigravity parent thread: use `flash_lite` or `flash`.
 
 Give the reader the collector command and selected session paths. Ask for facts
 only: goal, outcome, user correction, agent error, detour, blocker, repeated
