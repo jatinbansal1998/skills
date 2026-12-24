@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import mmap
+import os
 import re
 import socket
 from dataclasses import dataclass, field
@@ -108,26 +110,62 @@ def is_antigravity(source: str) -> bool:
 
 def antigravity_transcripts(root: Path) -> list[Path]:
     """Return one transcript per conversation dir, preferring transcript_full.jsonl."""
-    by_dir: dict[Path, Path] = {}
-    for path in root.rglob("transcript*.jsonl"):
-        if path.name == "transcript_full.jsonl" or (path.name == "transcript.jsonl" and path.parent not in by_dir):
-            by_dir[path.parent] = path
-    return sorted(by_dir.values())
+    by_dir: dict[str, str] = {}
+    stack = [str(root)]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries_iter:
+                entries = list(entries_iter)
+        except OSError:
+            continue
+        has_sysgen = False
+        for entry in entries:
+            if entry.name == ".system_generated" and entry.is_dir(follow_symlinks=False):
+                has_sysgen = True
+                logs_dir = os.path.join(entry.path, "logs")
+                full = os.path.join(logs_dir, "transcript_full.jsonl")
+                compact = os.path.join(logs_dir, "transcript.jsonl")
+                if os.path.isfile(full):
+                    by_dir[logs_dir] = full
+                elif os.path.isfile(compact):
+                    by_dir[logs_dir] = compact
+                break
+        for entry in entries:
+            name = entry.name
+            if has_sysgen and name in (".system_generated", "scratch", ".user_uploaded"):
+                continue
+            if name == "transcript_full.jsonl" and entry.is_file(follow_symlinks=False):
+                by_dir[current] = entry.path
+            elif name == "transcript.jsonl" and entry.is_file(follow_symlinks=False):
+                by_dir.setdefault(current, entry.path)
+            elif entry.is_dir(follow_symlinks=False):
+                stack.append(entry.path)
+    return sorted(Path(p) for p in by_dir.values())
 
 
-def ordered_records(path: Path) -> list[dict]:
-    items = list(records(path))
-    return [
-        record
-        for _, record in sorted(
-            enumerate(items),
-            key=lambda pair: (
-                (0, pair[1]["step_index"], pair[0])
-                if isinstance(pair[1].get("step_index"), int) and not isinstance(pair[1].get("step_index"), bool)
-                else (1, pair[0], pair[0])
-            ),
-        )
-    ]
+def jsonl_files(root: Path, since_ts: float | None = None) -> list[Path]:
+    """Return *.jsonl files under root, optionally filtered by mtime >= since_ts."""
+    found: list[Path] = []
+    stack = [str(root)]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries_iter:
+                for entry in entries_iter:
+                    if entry.name.endswith(".jsonl") and entry.is_file(follow_symlinks=False):
+                        if since_ts is not None:
+                            try:
+                                if entry.stat(follow_symlinks=False).st_mtime < since_ts:
+                                    continue
+                            except OSError:
+                                continue
+                        found.append(Path(entry.path))
+                    elif entry.is_dir(follow_symlinks=False):
+                        stack.append(entry.path)
+        except OSError:
+            continue
+    return found
 
 
 def antigravity_prompt(content: str) -> str:
@@ -161,10 +199,170 @@ def strip_antigravity_header(output: str) -> str:
     return "\n".join(lines[start:]) if start < len(lines) else ""
 
 
+STEP_INDEX_RE = re.compile(rb'"step_index"\s*:\s*(\d+)')
+
+
+def _iter_lines_mmap(path: Path, *, required: tuple[bytes, ...] | None = None):
+    """Yield (buf, start, end) for each non-empty line, skipping files missing required bytes."""
+    with path.open("rb") as stream:
+        try:
+            size = os.fstat(stream.fileno()).st_size
+            if size == 0:
+                return
+            mm = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
+        except (OSError, ValueError):
+            for raw in stream:
+                if len(raw) > 2:
+                    yield raw, 0, len(raw)
+            return
+        with mm:
+            if required and not any(mm.find(req) != -1 for req in required):
+                return
+            pos = 0
+            while pos < size:
+                nl = mm.find(b"\n", pos)
+                end = size if nl == -1 else nl
+                if end - pos > 2:
+                    yield mm, pos, end
+                pos = end + 1
+
+
+def _ag_read_records(path: Path) -> list[dict]:
+    items: list[dict] = []
+    for buf, pos, end in _iter_lines_mmap(path, required=(b'"USER_INPUT"',)):
+        if buf.find(b'"USER_INPUT"', pos, end) == -1 and not (
+            buf.find(b'"PLANNER_RESPONSE"', pos, end) != -1 and buf.find(b'"content"', pos, end) != -1
+        ):
+            continue
+        record = _parse_json_dict(buf[pos:end])
+        if record is not None:
+            items.append(record)
+    return _sort_by_step_index(items)
+
+
+def _sort_by_step_index(items: list[dict]) -> list[dict]:
+    return [
+        record
+        for _, record in sorted(
+            enumerate(items),
+            key=lambda pair: (
+                (0, pair[1]["step_index"], pair[0])
+                if isinstance(pair[1].get("step_index"), int) and not isinstance(pair[1].get("step_index"), bool)
+                else (1, pair[0], pair[0])
+            ),
+        )
+    ]
+
+
+def _is_claude_noise(buf, pos: int, end: int, h_end: int, t_start: int) -> bool:
+    """Fast O(1) head/tail check for Claude Code's large non-message records."""
+    if buf[pos : pos + 20] == b'{"type":"api-request':
+        return True
+    if (
+        buf.find(b'"attachment":{', pos, h_end) != -1
+        and buf.find(b'"type":"user"', pos, h_end) == -1
+        and buf.find(b'"type":"assistant"', t_start, end) == -1
+    ):
+        return True
+    return False
+
+
+def _claude_read_records(path: Path):
+    for buf, pos, end in _iter_lines_mmap(path):
+        ln = end - pos
+        h_end = end if ln <= 512 else pos + 512
+        t_start = pos if ln <= 1024 else end - 1024
+        if _is_claude_noise(buf, pos, end, h_end, t_start):
+            continue
+        if buf.find(b'"type":"user"', pos, h_end) != -1:
+            if buf.find(b'"turnOrigin"', t_start, end) == -1 and buf.find(b'"turnOrigin"', pos, h_end) == -1:
+                if buf.find(b'"tool_result"', pos, h_end) != -1 or buf.find(b'"turnOrigin"', pos, end) == -1:
+                    continue
+        elif buf.find(b'"type":"assistant"', t_start, end) != -1 or buf.find(b'"type":"assistant"', pos, h_end) != -1:
+            if buf.find(b'"type":"text"', pos, end) == -1 and buf.find(b'"content":"', pos, end) == -1:
+                continue
+        elif (
+            buf.find(b'"ai-title"', pos, end) == -1
+            and buf.find(b'"turnOrigin"', pos, end) == -1
+            and buf.find(b'"assistant"', pos, end) == -1
+        ):
+            continue
+        record = _parse_json_dict(buf[pos:end])
+        if record is not None:
+            yield record
+
+
+def _claude_tool_calls(path: Path, since: datetime) -> list[ToolCall]:
+    calls: list[ToolCall] = []
+    pending: dict[str, str] = {}
+    pending_bytes: dict[str, bytes] = {}
+    for buf, pos, end in _iter_lines_mmap(path):
+        ln = end - pos
+        h_end = end if ln <= 512 else pos + 512
+        t_start = pos if ln <= 1024 else end - 1024
+        if _is_claude_noise(buf, pos, end, h_end, t_start):
+            continue
+        if buf.find(b'"type":"user"', pos, h_end) != -1:
+            if not pending or not any(buf.find(tb, pos, end) != -1 for tb in pending_bytes.values()):
+                continue
+        elif buf.find(b'"type":"assistant"', t_start, end) != -1 or buf.find(b'"type":"assistant"', pos, h_end) != -1:
+            if buf.find(b'"Bash"', pos, end) == -1:
+                continue
+        elif buf.find(b'"Bash"', pos, end) == -1 and (
+            not pending or not any(buf.find(tb, pos, end) != -1 for tb in pending_bytes.values())
+        ):
+            continue
+        record = _parse_json_dict(buf[pos:end])
+        if record is None or record.get("type") not in ("user", "assistant"):
+            continue
+        content = record.get("message", {}).get("content") if isinstance(record.get("message"), dict) else None
+        for part in content if isinstance(content, list) else []:
+            if part.get("type") == "tool_use" and part.get("name") == "Bash":
+                tid = part.get("id", "")
+                pending[tid] = part.get("input", {}).get("command", "")
+                pending_bytes[tid] = tid.encode("utf-8", errors="ignore")
+            elif part.get("type") == "tool_result" and part.get("tool_use_id") in pending:
+                tid = part["tool_use_id"]
+                command = pending.pop(tid)
+                pending_bytes.pop(tid, None)
+                if in_window(record, since):
+                    output = text(part.get("content")) or str(part.get("content", ""))
+                    kind, line = classify(output[:4000], bool(part.get("is_error")))
+                    calls.append(ToolCall("Claude Code", command, kind, line))
+    return calls
+
+
+def _claude_skill_records(path: Path):
+    for buf, pos, end in _iter_lines_mmap(path):
+        ln = end - pos
+        h_end = end if ln <= 512 else pos + 512
+        t_start = pos if ln <= 1024 else end - 1024
+        if _is_claude_noise(buf, pos, end, h_end, t_start):
+            continue
+        if buf.find(b'"type":"user"', pos, h_end) != -1:
+            if buf.find(b'"tool_result"', pos, h_end) != -1 and buf.find(b"<command-name>/", pos, h_end) == -1:
+                continue
+            if buf.find(b"<command-name>/", pos, end) == -1:
+                continue
+        elif buf.find(b'"type":"assistant"', t_start, end) != -1 or buf.find(b'"type":"assistant"', pos, h_end) != -1:
+            if buf.find(b'"tool_use"', pos, end) == -1:
+                continue
+        elif buf.find(b'"tool_use"', pos, end) == -1 and buf.find(b"<command-name>/", pos, end) == -1:
+            continue
+        record = _parse_json_dict(buf[pos:end])
+        if record is not None and record.get("type") in ("user", "assistant"):
+            yield record
+
+
+READ_NEEDLES = {
+    "Codex": (b'"session_meta"', b'"ai-title"', b'"message"', b'"item_completed"', b'"cwd"'),
+}
+
+
 def read(path: Path, source: str, since: datetime) -> Session:
     session = Session(path, source)
     if is_antigravity(source):
-        items = ordered_records(path)
+        items = _ag_read_records(path)
         # Real Antigravity subagents have no USER_INPUT (only SYSTEM_MESSAGE + PLANNER_RESPONSE).
         first_user = next((r for r in items if r.get("type") == "USER_INPUT"), None)
         if first_user is None or first_user.get("source") not in (None, "", "USER_EXPLICIT"):
@@ -180,7 +378,8 @@ def read(path: Path, source: str, since: datetime) -> Session:
                 add(session, record.get("created_at"), "agent", record.get("content"), since)
         session.turns.sort()
         return session
-    for record in records(path):
+    stream = _claude_read_records(path) if source == "Claude Code" else records(path, READ_NEEDLES.get(source))
+    for record in stream:
         kind = record.get("type")
         payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
         message = record.get("message") if isinstance(record.get("message"), dict) else {}
@@ -217,25 +416,34 @@ def clip(value: str, limit: int) -> str:
 
 def sessions(hours: float) -> list[Session]:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    since_ts = since.timestamp()
     found: list[Session] = []
     for source, root in ROOTS.items():
         if not root.exists():
             continue
         if is_antigravity(source):
-            paths = antigravity_transcripts(root)
-        else:
-            has_chat_history = any(root.rglob("chat_history.jsonl"))
+            paths = [p for p in antigravity_transcripts(root) if _mtime_ge(p, since_ts)]
+        elif source.startswith("Grok"):
+            all_paths = jsonl_files(root)
+            has_chat_history = any(p.name == "chat_history.jsonl" for p in all_paths)
             paths = [
-                path for path in root.rglob("*.jsonl")
-                if not (source.startswith("Grok") and path.name == "prompt_history.jsonl" and has_chat_history)
+                p for p in all_paths
+                if not (p.name == "prompt_history.jsonl" and has_chat_history) and _mtime_ge(p, since_ts)
             ]
+        else:
+            paths = jsonl_files(root, since_ts)
         for path in paths:
-            if path.stat().st_mtime < since.timestamp():
-                continue
             session = read(path, source, since)
             if session.turns and not session.is_helper():
                 found.append(session)
     return sorted(found, key=lambda item: item.turns[0][0])
+
+
+def _mtime_ge(path: Path, since_ts: float) -> bool:
+    try:
+        return path.stat().st_mtime >= since_ts
+    except OSError:
+        return False
 
 
 # Tool-call summary (--tools): what agents ran in their shells, what failed,
@@ -326,16 +534,33 @@ def in_window(record: dict, since: datetime) -> bool:
 
 
 def antigravity_tool_calls(path: Path, since: datetime) -> list[ToolCall]:
-    items = ordered_records(path)
-    generics = {
-        rec["step_index"]: rec
-        for rec in items
-        if rec.get("type") == "GENERIC" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool)
-    }
-    found: list[ToolCall] = []
-    for rec in items:
-        if rec.get("type") != "PLANNER_RESPONSE" or not isinstance(rec.get("step_index"), int) or isinstance(rec.get("step_index"), bool):
+    planners: list[dict] = []
+    generic_spans: list[tuple[int | None, bytes]] = []
+    needed_steps: set[int] = set()
+    for buf, pos, end in _iter_lines_mmap(path, required=(b'"run_command"',)):
+        if buf.find(b'"run_command"', pos, end) != -1:
+            rec = _parse_json_dict(buf[pos:end])
+            if rec is not None and rec.get("type") == "PLANNER_RESPONSE" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool):
+                planners.append(rec)
+                step_index = rec["step_index"]
+                for offset, call in enumerate(rec.get("tool_calls") or [], start=1):
+                    if isinstance(call, dict) and call.get("name") == "run_command":
+                        needed_steps.add(step_index + offset)
+        elif buf.find(b'"GENERIC"', pos, end) != -1:
+            match = STEP_INDEX_RE.search(buf, pos, end)
+            step = int(match.group(1)) if match else None
+            generic_spans.append((step, buf[pos:end]))
+    if not planners:
+        return []
+    generics: dict[int, dict] = {}
+    for step, raw in generic_spans:
+        if step is not None and step not in needed_steps:
             continue
+        rec = _parse_json_dict(raw)
+        if rec is not None and rec.get("type") == "GENERIC" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool):
+            generics[rec["step_index"]] = rec
+    found: list[ToolCall] = []
+    for rec in _sort_by_step_index(planners):
         step_index = rec["step_index"]
         for offset, call in enumerate(rec.get("tool_calls") or [], start=1):
             if not isinstance(call, dict) or call.get("name") != "run_command":
@@ -365,29 +590,15 @@ def antigravity_tool_calls(path: Path, since: datetime) -> list[ToolCall]:
 
 def tool_calls(hours: float) -> list[ToolCall]:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    since_ts = since.timestamp()
     calls: list[ToolCall] = []
     claude_root, codex_root = ROOTS.get("Claude Code"), ROOTS.get("Codex")
-    for path in claude_root.rglob("*.jsonl") if claude_root and claude_root.exists() else []:
-        if path.stat().st_mtime < since.timestamp():
-            continue
-        pending: dict[str, str] = {}
-        for record in records(path):
-            content = record.get("message", {}).get("content") if isinstance(record.get("message"), dict) else None
-            for part in content if isinstance(content, list) else []:
-                if part.get("type") == "tool_use" and part.get("name") == "Bash":
-                    pending[part.get("id", "")] = part.get("input", {}).get("command", "")
-                elif part.get("type") == "tool_result" and part.get("tool_use_id") in pending:
-                    command = pending.pop(part["tool_use_id"])
-                    if in_window(record, since):
-                        output = text(part.get("content")) or str(part.get("content", ""))
-                        kind, line = classify(output[:4000], bool(part.get("is_error")))
-                        calls.append(ToolCall("Claude Code", command, kind, line))
-    for path in codex_root.rglob("*.jsonl") if codex_root and codex_root.exists() else []:
-        if path.stat().st_mtime < since.timestamp():
-            continue
+    for path in jsonl_files(claude_root, since_ts) if claude_root and claude_root.exists() else []:
+        calls.extend(_claude_tool_calls(path, since))
+    for path in jsonl_files(codex_root, since_ts) if codex_root and codex_root.exists() else []:
         # One exec call can run several commands; its output arrives under the same call_id.
         pending_codex: dict[str, list[str]] = {}
-        for record in records(path):
+        for record in records(path, (b'"custom_tool_call"', b'"custom_tool_call_output"'), required=(b'"custom_tool_call"',)):
             payload = record.get("payload", {})
             if payload.get("type") == "custom_tool_call":
                 found = CODEX_COMMAND.findall(str(payload.get("input", "")))
@@ -405,21 +616,39 @@ def tool_calls(hours: float) -> list[ToolCall]:
         if not root or not root.exists():
             continue
         for path in antigravity_transcripts(root):
-            if path.stat().st_mtime < since.timestamp():
+            if not _mtime_ge(path, since_ts):
                 continue
             calls.extend(antigravity_tool_calls(path, since))
     return calls
 
 
-def records(path: Path):
-    with path.open(encoding="utf-8", errors="replace", newline="\n") as stream:
-        for line in stream:
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(record, dict):
-                yield record
+def _parse_json_dict(raw: bytes) -> dict | None:
+    if raw.startswith(b'{"type":"api-request'):
+        return None
+    try:
+        record = json.loads(raw)
+    except UnicodeDecodeError:
+        try:
+            record = json.loads(raw.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            return None
+    except json.JSONDecodeError:
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def records(
+    path: Path,
+    needles: tuple[bytes, ...] | None = None,
+    *,
+    required: tuple[bytes, ...] | None = None,
+):
+    for buf, pos, end in _iter_lines_mmap(path, required=required):
+        if needles is not None and not any(buf.find(needle, pos, end) != -1 for needle in needles):
+            continue
+        record = _parse_json_dict(buf[pos:end])
+        if record is not None:
+            yield record
 
 
 def history_heads() -> dict[str, collections.Counter[str]]:
@@ -500,17 +729,42 @@ def antigravity_conversation_id(path: Path) -> str | None:
     return None
 
 
+AG_SKILL_REQUIRED = (b"<SKILL>", b'"invoke_subagent"', b"skills/", b"skills\\\\")
+CODEX_SKILL_NEEDLES = (b'"custom_tool_call"', b'"function_call"', b'"local_shell_call"', b"<skill>")
+
+
 def antigravity_skill_signals(path: Path, since: datetime) -> tuple[list[tuple[str, str]], list[str]]:
     """Return ((skill, file), child_conversation_ids) observed in one Antigravity transcript."""
-    items = ordered_records(path)
-    generics = {
-        rec["step_index"]: rec
-        for rec in items
-        if rec.get("type") == "GENERIC" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool)
-    }
+    interesting: list[dict] = []
+    generic_spans: list[tuple[int | None, bytes]] = []
+    needed_steps: set[int] = set()
+    for buf, pos, end in _iter_lines_mmap(path, required=AG_SKILL_REQUIRED):
+        if any(buf.find(req, pos, end) != -1 for req in AG_SKILL_REQUIRED):
+            rec = _parse_json_dict(buf[pos:end])
+            if rec is None:
+                continue
+            interesting.append(rec)
+            if rec.get("type") == "PLANNER_RESPONSE" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool):
+                step_index = rec["step_index"]
+                for offset, call in enumerate(rec.get("tool_calls") or [], start=1):
+                    if isinstance(call, dict):
+                        needed_steps.add(step_index + offset)
+        elif buf.find(b'"GENERIC"', pos, end) != -1:
+            match = STEP_INDEX_RE.search(buf, pos, end)
+            step = int(match.group(1)) if match else None
+            generic_spans.append((step, buf[pos:end]))
+    if not interesting:
+        return [], []
+    generics: dict[int, dict] = {}
+    for step, raw in generic_spans:
+        if step is not None and step not in needed_steps:
+            continue
+        rec = _parse_json_dict(raw)
+        if rec is not None and rec.get("type") == "GENERIC" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool):
+            generics[rec["step_index"]] = rec
     found: list[tuple[str, str]] = []
     children: list[str] = []
-    for rec in items:
+    for rec in _sort_by_step_index(interesting):
         rtype = rec.get("type")
         inside = in_window(rec, since)
         if rtype == "USER_INPUT":
@@ -550,16 +804,16 @@ def antigravity_skill_signals(path: Path, since: datetime) -> tuple[list[tuple[s
 
 def opened_skill_files(hours: float) -> tuple[dict[tuple[str, str], set[Path]], int]:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    since_ts = since.timestamp()
     opened: dict[tuple[str, str], set[Path]] = collections.defaultdict(set)
     read_sessions: set[Path] = set()
     for source in ("Claude Code", "Codex"):
         root = ROOTS.get(source)
-        for path in root.rglob("*.jsonl") if root and root.exists() else []:
-            if path.stat().st_mtime < since.timestamp():
-                continue
+        for path in jsonl_files(root, since_ts) if root and root.exists() else []:
             key = session_key(path)
             read_sessions.add(key)
-            for record in records(path):
+            stream = _claude_skill_records(path) if source == "Claude Code" else records(path, CODEX_SKILL_NEEDLES)
+            for record in stream:
                 if not in_window(record, since):
                     continue
                 loads, inputs = skill_signals(source, record)
@@ -576,7 +830,7 @@ def opened_skill_files(hours: float) -> tuple[dict[tuple[str, str], set[Path]], 
         if not root or not root.exists():
             continue
         for path in antigravity_transcripts(root):
-            if path.stat().st_mtime < since.timestamp():
+            if not _mtime_ge(path, since_ts):
                 continue
             found, children = antigravity_skill_signals(path, since)
             ag_signals[path] = found
