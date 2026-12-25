@@ -26,6 +26,14 @@ NOT_FOR = re.compile(r"Not for (.*)$", re.S)
 PAREN_NAME = re.compile(r"\(([a-z0-9][a-z0-9-]*)\)")
 SKILL_MENTION = re.compile(r"`([a-z0-9][a-z0-9-]*)` skill|\(([a-z0-9][a-z0-9-]*) skill\)")
 LOCAL_LINK = re.compile(r"\]\((?!https?:|#|mailto:|t3-thread:)([^)\s#]+)")
+HTML_LOCAL_REF = re.compile(r"""(?:src|href)=["'](?!https?:|#|mailto:|data:)([^"'\s#]+)["']""")
+MARKDOWN_LINK_EXPR = re.compile(r"\]\([^)]*\)")
+URL_RE = re.compile(r"https?://[^\s)>'\"]+")
+UNITTEST_DISCOVER = re.compile(r"\bdiscover\s+-s\s+([^\s'\"`]+)(?:\s+-p\s+([^\s'\"`]+))?")
+TOKEN_SPLIT = re.compile(r"""[\s,;()\[\]'"`]+""")
+ROOT_DOCS = ("README.md", "AGENTS.md")
+DOC_FILE_EXTS = frozenset({".md", ".py", ".json", ".yml", ".yaml", ".svg", ".png", ".sh", ".toml", ".txt"})
+PLACEHOLDER_CHARS = frozenset("<>*{}?")
 INSTALLED_PATH = re.compile(r"~/\.agents/skills/([a-z0-9-]+)/((?:scripts|references|templates|assets)/[\w./-]+)")
 OWN_PATH = re.compile(r"`((?:scripts|references|templates|assets)/[\w./-]+)")
 RELATIVE_RUN = re.compile(r"^\s*(?:python3?|node|bash|sh|uv run\S*)\s+(?:-\S+\s+)*(?:\./)?(?:[\w-]+/)?scripts/")
@@ -163,6 +171,87 @@ def check_plugin_manifest(repo: Path) -> list[Finding]:
     return found
 
 
+def _has_placeholder(value: str) -> bool:
+    return any(ch in PLACEHOLDER_CHARS for ch in value)
+
+
+def _strip_doc_token(raw: str) -> str:
+    token = raw.lstrip(":;!?").rstrip(".:;!?")
+    if token.endswith("'s"):
+        token = token[:-2]
+    return token.rstrip(".:;!?")
+
+
+def check_root_docs(repo: Path) -> list[Finding]:
+    """Verify local Markdown/HTML links and repo-relative paths in root README.md and AGENTS.md."""
+    repo_top_dirs = {
+        entry.name
+        for entry in repo.iterdir()
+        if entry.is_dir() and not entry.name.startswith(".git")
+    }
+    found: list[Finding] = []
+    for name in ROOT_DOCS:
+        doc = repo / name
+        if not doc.is_file():
+            continue
+        text = doc.read_text()
+        example_lines = {number for number, _ in code_lines(text)}
+        for number, line in enumerate(text.splitlines(), 1):
+            where = f"{name}:{number}"
+            reported: set[str] = set()
+            if number not in example_lines:
+                for target in LOCAL_LINK.findall(line):
+                    clean = target.removeprefix("./").rstrip("/")
+                    if _has_placeholder(target) or ("/" not in target and "." not in target):
+                        continue
+                    if not (doc.parent / target).exists():
+                        reported.add(clean)
+                        found.append(Finding("ERROR", where, f"link to missing file {target}"))
+                for target in HTML_LOCAL_REF.findall(line):
+                    clean = target.removeprefix("./").rstrip("/")
+                    if _has_placeholder(target) or ("/" not in target and "." not in target):
+                        continue
+                    if not (doc.parent / target).exists() and clean not in reported:
+                        reported.add(clean)
+                        found.append(Finding("ERROR", where, f"reference to missing file {target}"))
+
+            for start_dir, pattern in UNITTEST_DISCOVER.findall(line):
+                if start_dir.startswith(("/", "~/")) or _has_placeholder(start_dir):
+                    continue
+                clean_dir = start_dir.removeprefix("./").rstrip("/")
+                if not (repo / clean_dir).exists():
+                    if clean_dir not in reported:
+                        reported.add(clean_dir)
+                        found.append(Finding("ERROR", where, f"path `{start_dir}` does not exist in the repo"))
+                elif pattern and not _has_placeholder(pattern):
+                    clean_target = f"{clean_dir}/{pattern}"
+                    if not (repo / clean_target).exists() and clean_target not in reported:
+                        reported.add(clean_target)
+                        found.append(Finding("ERROR", where, f"path `{clean_target}` does not exist in the repo"))
+
+            stripped = URL_RE.sub(" ", line)
+            stripped = HTML_LOCAL_REF.sub(" ", stripped)
+            stripped = MARKDOWN_LINK_EXPR.sub("]", stripped)
+            for raw in TOKEN_SPLIT.split(stripped):
+                token = _strip_doc_token(raw)
+                if "/" not in token or "://" in token or token.startswith(("/", "~/", "$")) or _has_placeholder(token):
+                    continue
+                clean = token.removeprefix("./").rstrip("/")
+                if not clean or clean in reported:
+                    continue
+                first_segment = clean.split("/", 1)[0]
+                is_repo_path = (
+                    token.startswith("./")
+                    or clean.startswith(".")
+                    or Path(clean).suffix.lower() in DOC_FILE_EXTS
+                    or first_segment in repo_top_dirs
+                )
+                if is_repo_path and not (repo / clean).exists():
+                    reported.add(clean)
+                    found.append(Finding("ERROR", where, f"path `{token}` does not exist in the repo"))
+    return found
+
+
 def lint() -> list[Finding]:
     known = known_skills()
     found: list[Finding] = []
@@ -181,6 +270,7 @@ def lint() -> list[Finding]:
                 found.append(Finding("ERROR", str(ref.relative_to(REPO)),
                                      "no `Last verified: YYYY-MM-DD` in the first 5 lines"))
     found += check_plugin_manifest(REPO)
+    found += check_root_docs(REPO)
     return found
 
 
