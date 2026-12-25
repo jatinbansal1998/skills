@@ -1,0 +1,17 @@
+{
+  "description": "Require the github-pr skill to be loaded before opening a pull request.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|exec_command|shell_command|.*(__|_)(tool_call|pull_request_create|create_pull_request)$|^(tool_call|pull_request_create|create_pull_request)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/github-pr/scripts/require_github_pr_hook.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
