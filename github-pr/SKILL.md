@@ -78,9 +78,10 @@ nothing was>
 
 | File | Read when | Holds |
 |---|---|---|
-| [references/artifacts.md](references/artifacts.md) | When prose alone cannot explain how it works, or user asks | Setup, format examples, Mermaid rules, link/refresh via `gh pr-artifact` |
-| [references/screenshots.md](references/screenshots.md) | The user asks for screenshots, or the change visibly affects UI | Capture, native `--attach` upload, verification |
-| [references/stacks.md](references/stacks.md) | Step 3's intent check finds more than one intent, or the user asks for a stack | Splitting a branch into PRs; raising layers with `gh stack` |
+| [references/artifacts.md](references/artifacts.md) | Prose cannot carry the change, or user asks | Setup, formats, Mermaid rules, `gh pr-artifact` |
+| [references/hook.md](references/hook.md) | Enforcing this skill before PR creation | `PreToolUse` hook for Antigravity, Claude Code, Codex |
+| [references/screenshots.md](references/screenshots.md) | UI changes or user asks for screenshots | Capture, `--attach` upload, verification |
+| [references/stacks.md](references/stacks.md) | Step 3 finds multiple intents, or user asks for a stack | Splitting a branch; raising layers with `gh stack` |
 
 ## Steps
 
