@@ -156,6 +156,26 @@ class ToolCallTests(unittest.TestCase):
         (self.claude / "session.jsonl").write_text("\n".join(json.dumps(line) for line in lines))
         self.assertIn("shell tool calls: 0", self.run_tools())
 
+    def test_api_request_blob_is_not_double_counted(self) -> None:
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        compact = lambda obj: json.dumps(obj, separators=(",", ":"))
+        lines = [
+            {"type": "api-request-blob", "message": {"content": [
+                {"type": "tool_use", "id": "dup", "name": "Bash", "input": {"command": "git status"}}]}},
+            {"type": "api-request-blob", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "dup", "content": "On branch main", "is_error": False}]}},
+            {"parentUuid": "p", "attachment": {"type": "prompt_snapshot", "body": "x" * 2000}, "type": "attachment"},
+            {"parentUuid": "p", "message": {"content": [
+                {"type": "tool_use", "id": "real", "name": "Bash", "input": {"command": "git status"}}]},
+             "type": "assistant", "timestamp": now},
+            {"parentUuid": "p", "type": "user", "message": {"role": "user", "content": [
+                {"tool_use_id": "real", "type": "tool_result", "content": "On branch main", "is_error": False}]},
+             "timestamp": now},
+        ]
+        (self.claude / "compact.jsonl").write_text("\n".join(compact(line) for line in lines))
+        output = self.run_tools()
+        self.assertIn("== Claude Code: 1 calls, 0 with an error", output)
+
 
 class SkillUseTests(unittest.TestCase):
     """--skills counts sessions that loaded a skill or read its files, not ones that only saw its path."""
@@ -220,6 +240,18 @@ class SkillUseTests(unittest.TestCase):
         output = self.run_skills()
         self.assertIn("sessions read: 1", output)
         self.assertIn("Loaded: github-pr 1\n", output)
+
+    def test_api_request_blob_does_not_count_as_skill_use(self) -> None:
+        compact = lambda obj: json.dumps(obj, separators=(",", ":"))
+        blob = {"type": "api-request-blob", "message": {"content": [
+            {"type": "tool_use", "id": "b1", "name": "Skill", "input": {"skill": "doc-style"}}]}}
+        real = {"parentUuid": "p", "message": {"content": [
+            {"type": "tool_use", "id": "r1", "name": "Skill", "input": {"skill": "github-pr"}}]},
+            "type": "assistant"}
+        (self.claude / "blob.jsonl").write_text("\n".join([compact(blob), compact(real)]))
+        output = self.run_skills()
+        self.assertIn("Loaded: github-pr 1\n", output)
+        self.assertIn("Installed, never loaded: doc-style", output)
 
 
 class AntigravityTests(unittest.TestCase):
@@ -389,6 +421,27 @@ class AntigravityTests(unittest.TestCase):
             __import__("os").chdir(orig_cwd)
         self.assertIn("[Antigravity]", shown)
         self.assertIn("you: follow up", shown)
+
+    def test_scandir_ignores_steps_and_scratch_subtrees(self) -> None:
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        self.write_transcript("conv-real", [
+            {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": now,
+             "content": "<USER_REQUEST>real prompt</USER_REQUEST>"},
+            {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": now,
+             "tool_calls": [{"name": "read_file", "args": {"Path": "a"}}]},
+            {"step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": now, "content": "real reply"},
+        ])
+        for decoy_rel in ("conv-real/.system_generated/steps/1/transcript_full.jsonl", "conv-real/scratch/transcript_full.jsonl"):
+            decoy = self.ag / decoy_rel
+            decoy.parent.mkdir(parents=True, exist_ok=True)
+            decoy.write_text(json.dumps({
+                "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                "created_at": now, "content": "<USER_REQUEST>decoy prompt</USER_REQUEST>",
+            }))
+        inv = self.run_cli()
+        self.assertIn("sessions: 1 | shown: 1", inv)
+        self.assertIn("real prompt", inv)
+        self.assertNotIn("decoy prompt", inv)
 
 
 if __name__ == "__main__":
