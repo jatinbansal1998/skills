@@ -26,14 +26,20 @@ rules (AGENTS.md, CLAUDE.md) differ from this skill, they win.
 Push every constraint as far left as possible. Pick the earliest rung that
 catches the failure cheaply:
 
-1. **OS, Git, or tool config** — file permissions, `.gitattributes`, strict
-   compiler or parser flags, read-only mounts.
-2. **Agent `PreToolUse` hooks** — block forbidden commands or missing
-   prerequisites before a tool runs.
-3. **Compiler, linter, or static convention tests** — repo lint rules,
-   import-boundary checks, schema validators.
-4. **CI and PR gates** — workflow checks, `actionlint`, branch protection,
-   required status checks.
+1. **OS, Git, or tool defaults** — universal, covers every agent and human
+   (`git config pull.ff only`, file permissions, `.gitattributes`, read-only
+   mounts).
+2. **Compiler, linter, or static convention tests** — versioned with the repo,
+   run locally and in CI, harness-agnostic (lint rules, import-boundary checks,
+   schema/migration validators, socket guards).
+3. **CI and PR gates** — repo/forge-owned backstop across all harnesses and
+   contributors (`actionlint`, `shellcheck`, branch protection, required checks,
+   PR hygiene).
+4. **Agent `PreToolUse` hooks** — harness-specific (other agents, IDEs, and
+   forks skip them). Use only for live, out-of-repo actions CI never sees
+   (shell self-kills, polling loops, installed-copy edits, live hosts, pre-PR
+   skill checks), or as a fast local guard backed by CI—never as the sole check
+   for code rules.
 5. **Prose** (`AGENTS.md`, `CLAUDE.md`, skill docs) — only for judgment calls
    no machine can decide. A prose rule that was broken anyway needs a check,
    not rewording.
