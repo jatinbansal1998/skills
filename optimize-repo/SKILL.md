@@ -1,12 +1,12 @@
 ---
-name: repo-tune
+name: optimize-repo
 description: >-
   Periodic repo optimization sweep across enforceable rules, CI speed,
   performance, dead code, and test suite hygiene. Invoked explicitly only.
 disable-model-invocation: true
 ---
 
-# Repo tune
+# Optimize repo
 
 Periodic sweep to tighten a repository across five axes. Where the repo's own
 agent rules (AGENTS.md, CLAUDE.md) differ from this skill, they win.

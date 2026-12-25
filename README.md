@@ -14,7 +14,7 @@ Agent skills for Claude Code, Codex and other agents that read `SKILL.md`.
 | [`writing-tests`](writing-tests/SKILL.md) | Write integration tests, not unit tests: real wiring, real dependencies, and stubs built from recorded traffic for third-party services. |
 | [`verify-change`](verify-change/SKILL.md) | Prove a change works by running the real program through what changed, plus one case that should fail, and record the repo's steps where none exist. |
 | [`enforce-rules`](enforce-rules/SKILL.md) | Turn repeated PR comments, CI failures, agent mistakes and broken prose rules into deterministic checks. |
-| [`repo-tune`](repo-tune/SKILL.md) | Periodic repo optimization sweep across enforceable rules, CI speed, performance, dead code and test suite hygiene. Run it with `/repo-tune`. |
+| [`optimize-repo`](optimize-repo/SKILL.md) | Periodic repo optimization sweep across enforceable rules, CI speed, performance, dead code and test suite hygiene. Run it with `/optimize-repo`. |
 
 ## Install
 
