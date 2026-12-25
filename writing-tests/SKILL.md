@@ -1,8 +1,9 @@
 ---
 name: writing-tests
 description: >-
-  Use when writing, adding, fixing or reviewing tests, adding test coverage,
-  proving a change or bug fix works, or making a test suite faster or smaller.
+  Use when writing, adding, fixing, cleaning up or reviewing tests, adding test
+  coverage, proving a change or bug fix works, or making a test suite faster or
+  smaller.
 ---
 
 # Writing tests
@@ -13,7 +14,8 @@ Where the repo's own agent rules or testing policy differ, they win.
 
 - A test enters where a caller does and runs the real wiring and dependencies.
   No unit tests: never mock the program's own code. When a change breaks a
-  unit test, replace it with an integration test; leave the rest.
+  unit test, replace it with an integration test; leave untouched ones for
+  suite cleanup.
 - Fake only what you cannot run, a third-party service, built from recorded
   real traffic: keep each recording's source and date, never hand-edit it,
   strip secrets. A fake proves only what was recorded.
@@ -38,3 +40,12 @@ Where the repo's own agent rules or testing policy differ, they win.
 - Drop or merge a test only when a kept test provably covers it; delete tests
   of paths no real input reaches.
 - A speed-up may change time and start-up, never what the program sees.
+
+## Cleaning up a test suite
+
+- Cover the suite, starting with recently changed code and core caller entry
+  points: apply the rules above to untouched tests and add missing integration
+  coverage.
+- Apply only low-risk changes; leave invasive harness rewrites alone.
+- Touch test files only: a production bug or test-only production path found
+  during cleanup is a separate change.
