@@ -46,6 +46,4 @@ Where the repo's own agent rules or testing policy differ, they win.
 - Cover the suite, starting with recently changed code and core caller entry
   points: apply the rules above to untouched tests and add missing integration
   coverage.
-- Apply only low-risk changes; leave invasive harness rewrites alone.
-- Touch test files only: a production bug or test-only production path found
-  during cleanup is a separate change.
+- Keep a production bug found during cleanup out of the test-cleanup change.
