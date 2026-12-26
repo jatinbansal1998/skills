@@ -242,6 +242,17 @@ class RequireGithubPrHookTests(unittest.TestCase):
                 {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "denied"}]}},
             ],
         )
+        # Compact JSON (no spaces after ':' / ',') plus truncated multi-byte UTF-8 tail exercises the mmap fast-skip path.
+        with unloaded.open("ab") as stream:
+            compact_blob = json.dumps(
+                {"type": "api-request-blob", "message": {"content": [{"type": "tool_use", "id": "b1", "name": "Skill", "input": {"skill": "github-pr"}}]}},
+                separators=(",", ":"),
+            )
+            compact_att = json.dumps(
+                {"parentUuid": "p", "attachment": {"type": "skills", "body": "github-pr/SKILL.md"}, "type": "attachment"},
+                separators=(",", ":"),
+            )
+            stream.write((compact_blob + "\n" + compact_att + "\n").encode("utf-8") + b'{"type":"user","partial":"\xc3')
         self.assert_claude_denied(
             self.run_hook({"tool_name": "Bash", "tool_input": {"command": "gh pr create --fill"}, "transcript_path": str(unloaded)}),
             "gh pr create",

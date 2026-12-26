@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import json
+import mmap
 import os
 from pathlib import Path
 import re
@@ -753,57 +754,99 @@ def _record_loaded_github_pr(
     return _matches_generic_load(json.dumps(record, ensure_ascii=False))
 
 
-def _scan_transcript_file(path: Path) -> bool:
-    raw = path.read_bytes()
-    if b"github-pr" not in raw:
+def _parse_json_bytes(raw: bytes) -> object:
+    try:
+        return json.loads(raw)
+    except UnicodeDecodeError:
+        return json.loads(raw.decode("utf-8", errors="replace"))
+
+
+def _is_fast_skip_claude_line(buf: mmap.mmap | bytes, pos: int, end: int) -> bool:
+    if buf[pos:pos + 21].startswith((b'{"type":"api-request', b'{"type": "api-request')):
+        return True
+    h_end = end if (end - pos) <= 512 else pos + 512
+    if (
+        buf.find(b'"attachment":{', pos, h_end) != -1
+        and buf.find(b'"type":"user"', pos, h_end) == -1
+        and buf.find(b'"type":"assistant"', pos if (end - pos) <= 1024 else end - 1024, end) == -1
+    ):
+        return True
+    return False
+
+
+def _scan_transcript_buf(buf: mmap.mmap | bytes, size: int) -> bool:
+    if buf.find(b"github-pr") == -1:
         return False
-    lines = raw.decode("utf-8", errors="replace").split("\n")
 
     failed_claude_ids: set[str] = set()
     failed_ag_steps: set[int] = set()
-    for line in lines:
-        if '"is_error"' in line and '"tool_result"' in line:
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(rec, Mapping) and rec.get("type") == "user":
-                message = rec.get("message")
-                content = message.get("content") if isinstance(message, Mapping) else None
-                for block in content if isinstance(content, list) else []:
-                    if (
-                        isinstance(block, Mapping)
-                        and block.get("type") == "tool_result"
-                        and block.get("is_error")
-                        and isinstance(block.get("tool_use_id"), str)
-                    ):
-                        failed_claude_ids.add(block["tool_use_id"])
-        elif '"GENERIC"' in line and ('"ERROR"' in line or '"error"' in line):
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if (
-                isinstance(rec, Mapping)
-                and rec.get("type") == "GENERIC"
-                and isinstance(rec.get("step_index"), int)
-                and not isinstance(rec.get("step_index"), bool)
-                and (rec.get("status") == "ERROR" or bool(rec.get("error")))
-            ):
-                failed_ag_steps.add(rec["step_index"])
+    candidates: list[tuple[int, int]] = []
 
-    for line in lines:
-        if "github-pr" not in line:
-            continue
+    pos = 0
+    while pos < size:
+        nl = buf.find(b"\n", pos)
+        end = size if nl == -1 else nl
+        if end - pos > 2 and not _is_fast_skip_claude_line(buf, pos, end):
+            if buf.find(b'"is_error"', pos, end) != -1 and buf.find(b'"tool_result"', pos, end) != -1:
+                try:
+                    rec = _parse_json_bytes(buf[pos:end])
+                except json.JSONDecodeError:
+                    rec = None
+                if isinstance(rec, Mapping) and rec.get("type") == "user":
+                    message = rec.get("message")
+                    content = message.get("content") if isinstance(message, Mapping) else None
+                    for block in content if isinstance(content, list) else []:
+                        if (
+                            isinstance(block, Mapping)
+                            and block.get("type") == "tool_result"
+                            and block.get("is_error")
+                            and isinstance(block.get("tool_use_id"), str)
+                        ):
+                            failed_claude_ids.add(block["tool_use_id"])
+            elif buf.find(b'"GENERIC"', pos, end) != -1 and (
+                buf.find(b'"ERROR"', pos, end) != -1 or buf.find(b'"error"', pos, end) != -1
+            ):
+                try:
+                    rec = _parse_json_bytes(buf[pos:end])
+                except json.JSONDecodeError:
+                    rec = None
+                if (
+                    isinstance(rec, Mapping)
+                    and rec.get("type") == "GENERIC"
+                    and isinstance(rec.get("step_index"), int)
+                    and not isinstance(rec.get("step_index"), bool)
+                    and (rec.get("status") == "ERROR" or bool(rec.get("error")))
+                ):
+                    failed_ag_steps.add(rec["step_index"])
+            if buf.find(b"github-pr", pos, end) != -1:
+                candidates.append((pos, end))
+        pos = end + 1
+
+    for pos, end in candidates:
+        raw_line = buf[pos:end]
         try:
-            rec = json.loads(line)
+            rec = _parse_json_bytes(raw_line)
         except json.JSONDecodeError:
-            if _matches_generic_load(line):
+            if _matches_generic_load(raw_line.decode("utf-8", errors="replace")):
                 return True
             continue
         if isinstance(rec, Mapping) and _record_loaded_github_pr(rec, failed_claude_ids, failed_ag_steps):
             return True
     return False
+
+
+def _scan_transcript_file(path: Path) -> bool:
+    with path.open("rb") as stream:
+        try:
+            size = os.fstat(stream.fileno()).st_size
+            if size == 0:
+                return False
+            mm = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
+        except (OSError, ValueError):
+            raw = stream.read()
+            return _scan_transcript_buf(raw, len(raw)) if raw else False
+        with mm:
+            return _scan_transcript_buf(mm, size)
 
 
 def transcript_loaded_github_pr(transcript_path: str | None) -> bool | None:

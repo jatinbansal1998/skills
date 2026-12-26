@@ -79,6 +79,8 @@ class SkillsUsedTests(unittest.TestCase):
     def test_keeps_a_load_whose_text_holds_a_line_separator_despite_a_half_written_last_line(self) -> None:
         write_log(self.log, [typed("fleet", body="\nA rule wrapped"), *called("nextdns")],
                   tail='{"type": "user", "mess')
+        with self.log.open("ab") as stream:
+            stream.write(b"\xc3")  # cut mid-UTF-8 sequence at EOF
 
         self.assertEqual(skills_used.loaded_skills(self.log), ["fleet", "nextdns"])
 

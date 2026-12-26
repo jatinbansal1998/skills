@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import mmap
 import os
 import re
 import sys
@@ -37,6 +38,9 @@ FRONTMATTER_NAME = re.compile(
 SLASH_SKILL = re.compile(r'the\s+(?:"([^"]+)"|\(([^)]+)\))\s+skill')
 SLASH_PATH = re.compile(r"The path to the skill file is:\s*\n\s*(\S+)")
 SUBAGENT_ID = re.compile(r'"conversationId"\s*:\s*"([^"]+)"')
+STEP_INDEX_RE = re.compile(rb'"step_index"\s*:\s*(\d+)')
+CLAUDE_REQUIRED = (b'"Skill"', b"Base directory for this skill: ")
+AG_REQUIRED = (b"<SKILL>", b"SKILL.md", b'"invoke_subagent"')
 
 
 def projects_dir() -> Path:
@@ -82,19 +86,49 @@ def antigravity_session_log(brain_dirs: list[Path], *conversation_ids: str | Non
     return None
 
 
-def _read_jsonl(path: Path) -> list[dict]:
-    records: list[dict] = []
-    # Split on \n only: str.splitlines also splits on U+2028 inside a JSON string.
-    for line in path.read_text(errors="replace").split("\n"):
+def _parse_json_dict(raw: bytes) -> dict | None:
+    try:
+        record = json.loads(raw)
+    except UnicodeDecodeError:
         try:
-            record = json.loads(line)
+            record = json.loads(raw.decode("utf-8", errors="replace"))
         except json.JSONDecodeError:
-            # Blank lines, and a last line the running session is still writing
-            # (errors="replace" above covers one cut inside a multi-byte character).
-            continue
-        if isinstance(record, dict):
-            records.append(record)
-    return records
+            return None
+    except json.JSONDecodeError:
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def _iter_lines_mmap(path: Path, *, required: tuple[bytes, ...] | None = None):
+    """Yield (buf, start, end) for each non-empty line, skipping files missing required bytes."""
+    with path.open("rb") as stream:
+        try:
+            size = os.fstat(stream.fileno()).st_size
+            if size == 0:
+                return
+            mm = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
+        except (OSError, ValueError):
+            raw = stream.read()
+            if not raw or (required and not any(req in raw for req in required)):
+                return
+            pos, total = 0, len(raw)
+            while pos < total:
+                nl = raw.find(b"\n", pos)
+                end = total if nl == -1 else nl
+                if end - pos > 2:
+                    yield raw, pos, end
+                pos = end + 1
+            return
+        with mm:
+            if required and not any(mm.find(req) != -1 for req in required):
+                return
+            pos = 0
+            while pos < size:
+                nl = mm.find(b"\n", pos)
+                end = size if nl == -1 else nl
+                if end - pos > 2:
+                    yield mm, pos, end
+                pos = end + 1
 
 
 def _record_skill(names: list[str], raw_name: str | None) -> None:
@@ -112,8 +146,17 @@ def loaded_skills(log: Path) -> list[str]:
     # Workflow agents log one level deeper, under subagents/workflows/<run>/.
     for path in [log, *sorted(log.with_suffix("").glob("subagents/**/*.jsonl"))]:
         calls: dict[str, str] = {}
-        for record in _read_jsonl(path):
-            if record.get("type") not in ("user", "assistant"):
+        for buf, pos, end in _iter_lines_mmap(path, required=CLAUDE_REQUIRED):
+            if buf[pos:pos + 21].startswith((b'{"type":"api-request', b'{"type": "api-request')):
+                continue
+            if (
+                buf.find(b'"Skill"', pos, end) == -1
+                and buf.find(b"Base directory for this skill: ", pos, end) == -1
+                and not (calls and buf.find(b'"tool_result"', pos, end) != -1)
+            ):
+                continue
+            record = _parse_json_dict(buf[pos:end])
+            if record is None or record.get("type") not in ("user", "assistant"):
                 continue
             content = (record.get("message") or {}).get("content")
             for block in content if isinstance(content, list) else []:
@@ -151,6 +194,76 @@ def _decode_arg(raw: object) -> str:
         return raw
 
 
+def _read_ag_interesting(path: Path) -> tuple[list[dict], dict[int, dict]]:
+    """Read only USER_INPUT/PLANNER_RESPONSE records carrying skills or subagents plus matching GENERIC results."""
+    interesting: list[dict] = []
+    generic_spans: list[tuple[int | None, int, int]] = []
+    needed_steps: set[int] = set()
+    generics_by_step: dict[int, dict] = {}
+    with path.open("rb") as stream:
+        try:
+            size = os.fstat(stream.fileno()).st_size
+            if size == 0:
+                return [], {}
+            mm = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
+            buf: mmap.mmap | bytes = mm
+            ctx = mm
+        except (OSError, ValueError):
+            raw = stream.read()
+            if not raw:
+                return [], {}
+            size = len(raw)
+            buf = raw
+            ctx = None
+        try:
+            if not any(buf.find(req) != -1 for req in AG_REQUIRED):
+                return [], {}
+            pos = 0
+            while pos < size:
+                nl = buf.find(b"\n", pos)
+                end = size if nl == -1 else nl
+                if end - pos > 2:
+                    if (
+                        (buf.find(b'"USER_INPUT"', pos, end) != -1 and buf.find(b"<SKILL>", pos, end) != -1)
+                        or (
+                            buf.find(b'"PLANNER_RESPONSE"', pos, end) != -1
+                            and (buf.find(b"SKILL.md", pos, end) != -1 or buf.find(b'"invoke_subagent"', pos, end) != -1)
+                        )
+                    ):
+                        rec = _parse_json_dict(buf[pos:end])
+                        if rec is not None:
+                            interesting.append(rec)
+                            step_index = rec.get("step_index")
+                            if (
+                                rec.get("type") == "PLANNER_RESPONSE"
+                                and isinstance(step_index, int)
+                                and not isinstance(step_index, bool)
+                            ):
+                                for offset, _ in enumerate(rec.get("tool_calls") or [], start=1):
+                                    needed_steps.add(step_index + offset)
+                    elif buf.find(b'"GENERIC"', pos, end) != -1:
+                        match = STEP_INDEX_RE.search(buf, pos, end)
+                        step = int(match.group(1)) if match else None
+                        generic_spans.append((step, pos, end))
+                pos = end + 1
+
+            for step, start, stop in generic_spans:
+                if step is not None and step not in needed_steps:
+                    continue
+                rec = _parse_json_dict(buf[start:stop])
+                if (
+                    rec is not None
+                    and rec.get("type") == "GENERIC"
+                    and isinstance(rec.get("step_index"), int)
+                    and not isinstance(rec.get("step_index"), bool)
+                ):
+                    generics_by_step[rec["step_index"]] = rec
+        finally:
+            if ctx is not None:
+                ctx.close()
+    return interesting, generics_by_step
+
+
 def antigravity_loaded_skills(log: Path) -> list[str]:
     """Skills in first-load order across an Antigravity transcript and its subagents."""
     brain = log.parents[2].parent
@@ -165,14 +278,9 @@ def antigravity_loaded_skills(log: Path) -> list[str]:
             continue
         visited.add(resolved)
 
-        records = _read_jsonl(path)
         # Tool result steps can flush to disk before their parent PLANNER_RESPONSE;
         # step_index gives the true order and maps tool_calls[j] to step_index + 1 + j.
-        generics_by_step: dict[int, dict] = {
-            record["step_index"]: record
-            for record in records
-            if record.get("type") == "GENERIC" and isinstance(record.get("step_index"), int)
-        }
+        records, generics_by_step = _read_ag_interesting(path)
         ordered = [
             record
             for _, record in sorted(
