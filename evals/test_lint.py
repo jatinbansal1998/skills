@@ -113,5 +113,76 @@ class RootDocsDriftTest(unittest.TestCase):
             self.assertEqual(findings, [])
 
 
+class EnforceRulesLintTests(unittest.TestCase):
+    def test_flags_skill_missing_from_readme_table(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("listed", "missing-from-table"):
+                (root / name).mkdir()
+                (root / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n")
+            (root / "README.md").write_text(
+                "| Skill | What it does |\n|---|---|\n| [`listed`](listed/SKILL.md) | Listed |\n"
+            )
+            findings = lint.check_readme_skills_table(root)
+            self.assertEqual(
+                [(f.where, f.message) for f in findings],
+                [("README.md", "`missing-from-table` is missing from README.md's skill table")],
+            )
+
+    def test_flags_skill_test_directory_missing_from_ci_or_readme(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "alpha" / "tests").mkdir(parents=True)
+            (root / "alpha" / "tests" / "test_alpha.py").write_text("")
+            (root / "beta" / "tests").mkdir(parents=True)
+            (root / "beta" / "tests" / "test_beta.py").write_text("")
+            (root / "stale" / "tests" / "__pycache__").mkdir(parents=True)
+            (root / ".github" / "workflows").mkdir(parents=True)
+            (root / ".github" / "workflows" / "skills-lint.yml").write_text(
+                "run: python3 -I -m unittest discover -s alpha/tests -v\n"
+            )
+            (root / "README.md").write_text(
+                "```bash\npython3 -I -m unittest discover -s alpha/tests\n```\n"
+            )
+            findings = lint.check_test_wiring(root)
+            self.assertEqual(
+                [(f.where, f.message) for f in findings],
+                [
+                    (".github/workflows/skills-lint.yml", "test directory `beta/tests` is not run in .github/workflows/skills-lint.yml"),
+                    ("README.md", "test directory `beta/tests` is not run in README.md"),
+                ],
+            )
+
+    def test_flags_unguarded_non_official_skill_install_and_allows_guarded_or_official(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            skill = root / "demo"
+            skill.mkdir()
+            bad = skill / "SKILL.md"
+            bad.write_text(
+                "Load sibling (`npx skills add jatinbansal1998/skills -g -s doc-style`).\n"
+                "\n\n\n\n\n\n\n\n"
+                "Ask the user to install it — never run an install command yourself:\n\n"
+                "```bash\n"
+                "gh skill install jatinbansal1998/skills doc-style --scope user\n"
+                "# or:\n"
+                "npx skills add jatinbansal1998/skills -g -s doc-style\n"
+                "```\n"
+                "\n\n\n\n\n"
+                "```bash\n"
+                "gh skill install github/gh-stack gh-stack --scope user --agent universal\n"
+                "```\n"
+            )
+            with patch.object(lint, "REPO", root):
+                findings = lint.check_file(skill, bad, {"demo", "doc-style", "gh-stack"})
+            self.assertEqual(
+                [(f.where, f.message) for f in findings],
+                [(
+                    "demo/SKILL.md:1",
+                    "non-official skill install (jatinbansal1998/skills) must tell the agent to ask, never install it itself",
+                )],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

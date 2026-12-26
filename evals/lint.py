@@ -52,6 +52,11 @@ CODE_TRAPS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?:^|[\s;|&(`'\"])(?:broker-run|bws-run) (?!<)"), "not on PATH; call ~/.agents/skills/<skill>/scripts/<tool>"),
 ]
 BARE_PYTHON = re.compile(r"^\s*(?:\S+=\S+\s+)*python(?:\s|$)")
+SKILL_INSTALL_CMD = re.compile(r"\b(?:gh skill install|npx skills add)\s+([^\s'\"`)]+)")
+OFFICIAL_GITHUB_SKILLS = frozenset({"github/gh-pr-artifact", "github/gh-stack"})
+ASK_ONLY_GUARD = re.compile(r"\b(?:never|do not|don't)\s+(?:run\s+an?\s+)?install\b", re.I)
+README_SKILL_ROW = re.compile(r"^\|\s*\[`([a-z0-9-]+)`\]\((?:\./)?([a-z0-9-]+)/SKILL\.md\)", re.M)
+TEST_WIRING_FILES = (".github/workflows/skills-lint.yml", "README.md")
 
 
 @dataclass(frozen=True)
@@ -138,12 +143,23 @@ def check_file(skill: Path, path: Path, known: set[str]) -> list[Finding]:
             found.append(Finding("ERROR", where, "placeholder path; give the real one"))
         if USER_HOME.search(line):
             found.append(Finding("WARN", where, "/home/dell/ breaks on the Mac; use ~/"))
-    for number, line in enumerate(text.splitlines(), 1):
+    lines = text.splitlines()
+    for number, line in enumerate(lines, 1):
         for trap, why in TRAPS:
             if trap.search(line):
                 found.append(Finding("ERROR", f"{rel}:{number}", why))
         if line.startswith("|") and re.search(r"`[^`]*\\\|[^`]*`", line):
             found.append(Finding("WARN", f"{rel}:{number}", "command with \\| in a table cell copies as a literal \\|; move it to a code block"))
+        for target_repo in SKILL_INSTALL_CMD.findall(line):
+            if target_repo in OFFICIAL_GITHUB_SKILLS:
+                continue
+            window = "\n".join(lines[max(0, number - 8):min(len(lines), number + 4)])
+            if not ASK_ONLY_GUARD.search(window):
+                found.append(Finding(
+                    "ERROR",
+                    f"{rel}:{number}",
+                    f"non-official skill install ({target_repo}) must tell the agent to ask, never install it itself",
+                ))
     for number, line in code_lines(text):
         for trap, why in CODE_TRAPS:
             if trap.search(line):
@@ -252,6 +268,47 @@ def check_root_docs(repo: Path) -> list[Finding]:
     return found
 
 
+def check_readme_skills_table(repo: Path) -> list[Finding]:
+    """Every top-level <name>/SKILL.md must appear in README.md's skill table."""
+    readme = repo / "README.md"
+    if not readme.is_file():
+        return []
+    listed = {
+        folder
+        for label, folder in README_SKILL_ROW.findall(readme.read_text())
+        if label == folder
+    }
+    folders = {skill_md.parent.name for skill_md in repo.glob("*/SKILL.md")}
+    return [
+        Finding("ERROR", "README.md", f"`{name}` is missing from README.md's skill table")
+        for name in sorted(folders - listed)
+    ]
+
+
+def check_test_wiring(repo: Path) -> list[Finding]:
+    """Every <skill>/tests directory must be wired into CI and README.md's Develop commands."""
+    test_dirs = sorted(
+        path.relative_to(repo).as_posix()
+        for path in repo.glob("*/tests")
+        if path.is_dir() and any(path.glob("test*.py"))
+    )
+    if not test_dirs:
+        return []
+    found: list[Finding] = []
+    for rel_target in TEST_WIRING_FILES:
+        target = repo / rel_target
+        if not target.is_file():
+            continue
+        wired = {
+            start_dir.removeprefix("./").rstrip("/")
+            for start_dir, _ in UNITTEST_DISCOVER.findall(target.read_text())
+        }
+        for test_dir in test_dirs:
+            if test_dir not in wired:
+                found.append(Finding("ERROR", rel_target, f"test directory `{test_dir}` is not run in {rel_target}"))
+    return found
+
+
 def lint() -> list[Finding]:
     known = known_skills()
     found: list[Finding] = []
@@ -271,6 +328,8 @@ def lint() -> list[Finding]:
                                      "no `Last verified: YYYY-MM-DD` in the first 5 lines"))
     found += check_plugin_manifest(REPO)
     found += check_root_docs(REPO)
+    found += check_readme_skills_table(REPO)
+    found += check_test_wiring(REPO)
     return found
 
 
