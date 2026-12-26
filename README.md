@@ -56,12 +56,12 @@ and `-a codex` with `-g` so both `~/.claude/skills/` and `~/.agents/skills/` are
 ## Develop
 
 ```bash
-python -m pip install pyyaml==6.0.2
-python -I evals/lint.py                                   # static checks over every skill
-python -I -m unittest discover -s evals -p test_lint.py   # lint tests
-python -I -m unittest discover -s agent-retrospective/tests
-python -I -m unittest discover -s github-pr/tests
-python -I -m unittest discover -s pr-review-guide/tests
+python3 -m pip install pyyaml==6.0.2
+python3 -I evals/lint.py                                   # static checks over every skill
+python3 -I -m unittest discover -s evals -p test_lint.py   # lint tests
+python3 -I -m unittest discover -s agent-retrospective/tests
+python3 -I -m unittest discover -s github-pr/tests
+python3 -I -m unittest discover -s pr-review-guide/tests
 ```
 
 CI runs the same on every pull request.
