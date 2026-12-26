@@ -46,7 +46,6 @@ class Session:
     title: str | None = None
     turns: list[tuple[datetime, str, str]] = field(default_factory=list)
     cwd: str | None = None
-    seen: set[tuple[datetime, str, str]] = field(default_factory=set)
     seen_messages: set[tuple[str, str]] = field(default_factory=set)
 
     @property
@@ -96,10 +95,8 @@ def add(session: Session, stamp: object, speaker: str, message: object, since: d
     if moment is None:
         return
     body = text(message)
-    key = (moment, speaker, body)
     text_key = (speaker, body)
-    if moment >= since and body and key not in session.seen and text_key not in session.seen_messages:
-        session.seen.add(key)
+    if moment >= since and body and text_key not in session.seen_messages:
         session.seen_messages.add(text_key)
         session.turns.append((moment, speaker, body))
 
