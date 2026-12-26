@@ -61,6 +61,7 @@ python -I evals/lint.py                                   # static checks over e
 python -I -m unittest discover -s evals -p test_lint.py   # lint tests
 python -I -m unittest discover -s agent-retrospective/tests
 python -I -m unittest discover -s github-pr/tests
+python -I -m unittest discover -s pr-review-guide/tests
 ```
 
 CI runs the same on every pull request.
