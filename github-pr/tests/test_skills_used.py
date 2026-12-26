@@ -51,7 +51,15 @@ class SkillsUsedTests(unittest.TestCase):
         failed = called("shadcn", result="Shell command failed for pattern", error=True)
         pasted = {"type": "user", "message": {"role": "user", "content": [
             {"type": "text", "text": "Base directory for this skill: /x/pasted"}]}}
-        write_log(self.log, [*called("loop"), *forked, *failed, pasted, typed("doc-style"), *called("jatin-skills:github-pr")])
+        api_blob = [
+            {"type": "api-request-blob", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "blob_1", "name": "Skill", "input": {"skill": "blob-skill"}}]}},
+            {"type": "api-request-blob", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "blob_1", "content": "Launching skill: blob-skill", "is_error": False}]}},
+            {"type": "api-request-blob", "isMeta": True, "message": {"role": "user", "content": [
+                {"type": "text", "text": "Base directory for this skill: /home/u/.claude/skills/blob-typed"}]}},
+        ]
+        write_log(self.log, [*api_blob, *called("loop"), *forked, *failed, pasted, typed("doc-style"), *called("jatin-skills:github-pr")])
 
         self.assertEqual(skills_used.loaded_skills(self.log), ["loop", "code-review", "doc-style"])
 

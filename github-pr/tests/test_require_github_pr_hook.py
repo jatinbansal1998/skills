@@ -226,6 +226,18 @@ class RequireGithubPrHookTests(unittest.TestCase):
             [
                 {"type": "attachment", "content": "available skills: github-pr/SKILL.md"},
                 {"type": "api-request-blob", "body": '"skill": "github-pr"'},
+                {"type": "api-request", "params": {"system": "Read github-pr/SKILL.md before PRs"}},
+                {"type": "api-request-shape", "shape": {"system": "github-pr/SKILL.md"}},
+                {
+                    "type": "queue-operation",
+                    "operation": "enqueue",
+                    "content": "<task-notification>Read ~/.agents/skills/github-pr/SKILL.md</task-notification>",
+                },
+                {"type": "last-prompt", "lastPrompt": "Review github-pr/SKILL.md"},
+                {"type": "custom-title", "customTitle": "Audit github-pr/SKILL.md"},
+                {"type": "pr-link", "prUrl": "https://github.com/o/r/pull/1", "note": "github-pr/SKILL.md"},
+                {"type": "progress", "data": {"message": "github-pr/SKILL.md"}},
+                {"type": "file-history-snapshot", "snapshot": {"paths": ["github-pr/SKILL.md"]}},
                 {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Skill", "input": {"skill": "github-pr"}}]}},
                 {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "denied"}]}},
             ],

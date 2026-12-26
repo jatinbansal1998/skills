@@ -113,6 +113,8 @@ def loaded_skills(log: Path) -> list[str]:
     for path in [log, *sorted(log.with_suffix("").glob("subagents/**/*.jsonl"))]:
         calls: dict[str, str] = {}
         for record in _read_jsonl(path):
+            if record.get("type") not in ("user", "assistant"):
+                continue
             content = (record.get("message") or {}).get("content")
             for block in content if isinstance(content, list) else []:
                 name = None

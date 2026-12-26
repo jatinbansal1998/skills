@@ -48,7 +48,21 @@ CLAUDE_BASE_DIR_RE = re.compile(r"Base directory for this skill:\s*\S*[/\\]githu
 CODEX_SKILL_NAME_RE = re.compile(r"<name>(?:[^<]*:)?github-pr</name>")
 AG_SKILL_BLOCK_RE = re.compile(r"<SKILL>(.*?)</SKILL>", re.S)
 AG_SKILL_MENTION_RE = re.compile(r'(?:"(?:[^"]*:)?github-pr"|\((?:[^)]*:)?github-pr\)|github-pr/SKILL\.md)')
-CLAUDE_SKIP_TYPES = frozenset({"attachment", "api-request-blob", "system"})
+CLAUDE_SKIP_TYPES = frozenset({
+    "attachment",
+    "api-request",
+    "api-request-blob",
+    "api-request-shape",
+    "system",
+    "queue-operation",
+    "last-prompt",
+    "custom-title",
+    "ai-title",
+    "pr-link",
+    "progress",
+    "file-history-snapshot",
+    "summary",
+})
 CODEX_TOOL_CALL_TYPES = frozenset({"custom_tool_call", "function_call", "local_shell_call"})
 
 
@@ -657,7 +671,11 @@ def _record_loaded_github_pr(
     failed_ag_steps: set[int],
 ) -> bool:
     rtype = record.get("type")
-    if rtype in CLAUDE_SKIP_TYPES or rtype in ("world_state", "SYSTEM_MESSAGE", "GENERIC", "CHECKPOINT"):
+    if (
+        rtype in CLAUDE_SKIP_TYPES
+        or (isinstance(rtype, str) and rtype.startswith("api-request"))
+        or rtype in ("world_state", "SYSTEM_MESSAGE", "GENERIC", "CHECKPOINT")
+    ):
         return False
 
     if rtype == "USER_INPUT":
