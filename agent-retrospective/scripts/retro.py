@@ -237,6 +237,10 @@ def _ag_read_records(path: Path) -> list[dict]:
     return _sort_by_step_index(items)
 
 
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _sort_by_step_index(items: list[dict]) -> list[dict]:
     return [
         record
@@ -244,33 +248,46 @@ def _sort_by_step_index(items: list[dict]) -> list[dict]:
             enumerate(items),
             key=lambda pair: (
                 (0, pair[1]["step_index"], pair[0])
-                if isinstance(pair[1].get("step_index"), int) and not isinstance(pair[1].get("step_index"), bool)
+                if _is_int(pair[1].get("step_index"))
                 else (1, pair[0], pair[0])
             ),
         )
     ]
 
 
-def _is_claude_noise(buf, pos: int, end: int, h_end: int, t_start: int) -> bool:
-    """Fast O(1) head/tail check for Claude Code's large non-message records."""
-    if buf[pos : pos + 20] == b'{"type":"api-request':
-        return True
-    if (
-        buf.find(b'"attachment":{', pos, h_end) != -1
-        and buf.find(b'"type":"user"', pos, h_end) == -1
-        and buf.find(b'"type":"assistant"', t_start, end) == -1
-    ):
-        return True
-    return False
+def _parse_needed_generics(
+    generic_spans: list[tuple[int | None, bytes]],
+    needed_steps: set[int],
+) -> dict[int, dict]:
+    generics: dict[int, dict] = {}
+    for step, raw in generic_spans:
+        if step is not None and step not in needed_steps:
+            continue
+        rec = _parse_json_dict(raw)
+        if rec is not None and rec.get("type") == "GENERIC" and _is_int(rec.get("step_index")):
+            generics[rec["step_index"]] = rec
+    return generics
 
 
-def _claude_read_records(path: Path):
+def _iter_claude_lines(path: Path):
+    """Yield (buf, pos, end, h_end, t_start) skipping Claude Code's large non-message records."""
     for buf, pos, end in _iter_lines_mmap(path):
         ln = end - pos
         h_end = end if ln <= 512 else pos + 512
         t_start = pos if ln <= 1024 else end - 1024
-        if _is_claude_noise(buf, pos, end, h_end, t_start):
+        if buf[pos : pos + 20] == b'{"type":"api-request':
             continue
+        if (
+            buf.find(b'"attachment":{', pos, h_end) != -1
+            and buf.find(b'"type":"user"', pos, h_end) == -1
+            and buf.find(b'"type":"assistant"', t_start, end) == -1
+        ):
+            continue
+        yield buf, pos, end, h_end, t_start
+
+
+def _claude_read_records(path: Path):
+    for buf, pos, end, h_end, t_start in _iter_claude_lines(path):
         if buf.find(b'"type":"user"', pos, h_end) != -1:
             if buf.find(b'"turnOrigin"', t_start, end) == -1 and buf.find(b'"turnOrigin"', pos, h_end) == -1:
                 if buf.find(b'"tool_result"', pos, h_end) != -1 or buf.find(b'"turnOrigin"', pos, end) == -1:
@@ -293,12 +310,7 @@ def _claude_tool_calls(path: Path, since: datetime) -> list[ToolCall]:
     calls: list[ToolCall] = []
     pending: dict[str, str] = {}
     pending_bytes: dict[str, bytes] = {}
-    for buf, pos, end in _iter_lines_mmap(path):
-        ln = end - pos
-        h_end = end if ln <= 512 else pos + 512
-        t_start = pos if ln <= 1024 else end - 1024
-        if _is_claude_noise(buf, pos, end, h_end, t_start):
-            continue
+    for buf, pos, end, h_end, t_start in _iter_claude_lines(path):
         if buf.find(b'"type":"user"', pos, h_end) != -1:
             if not pending or not any(buf.find(tb, pos, end) != -1 for tb in pending_bytes.values()):
                 continue
@@ -330,12 +342,7 @@ def _claude_tool_calls(path: Path, since: datetime) -> list[ToolCall]:
 
 
 def _claude_skill_records(path: Path):
-    for buf, pos, end in _iter_lines_mmap(path):
-        ln = end - pos
-        h_end = end if ln <= 512 else pos + 512
-        t_start = pos if ln <= 1024 else end - 1024
-        if _is_claude_noise(buf, pos, end, h_end, t_start):
-            continue
+    for buf, pos, end, h_end, t_start in _iter_claude_lines(path):
         if buf.find(b'"type":"user"', pos, h_end) != -1:
             if buf.find(b'"tool_result"', pos, h_end) != -1 and buf.find(b"<command-name>/", pos, h_end) == -1:
                 continue
@@ -537,7 +544,7 @@ def antigravity_tool_calls(path: Path, since: datetime) -> list[ToolCall]:
     for buf, pos, end in _iter_lines_mmap(path, required=(b'"run_command"',)):
         if buf.find(b'"run_command"', pos, end) != -1:
             rec = _parse_json_dict(buf[pos:end])
-            if rec is not None and rec.get("type") == "PLANNER_RESPONSE" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool):
+            if rec is not None and rec.get("type") == "PLANNER_RESPONSE" and _is_int(rec.get("step_index")):
                 planners.append(rec)
                 step_index = rec["step_index"]
                 for offset, call in enumerate(rec.get("tool_calls") or [], start=1):
@@ -549,13 +556,7 @@ def antigravity_tool_calls(path: Path, since: datetime) -> list[ToolCall]:
             generic_spans.append((step, buf[pos:end]))
     if not planners:
         return []
-    generics: dict[int, dict] = {}
-    for step, raw in generic_spans:
-        if step is not None and step not in needed_steps:
-            continue
-        rec = _parse_json_dict(raw)
-        if rec is not None and rec.get("type") == "GENERIC" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool):
-            generics[rec["step_index"]] = rec
+    generics = _parse_needed_generics(generic_spans, needed_steps)
     found: list[ToolCall] = []
     for rec in _sort_by_step_index(planners):
         step_index = rec["step_index"]
@@ -741,7 +742,7 @@ def antigravity_skill_signals(path: Path, since: datetime) -> tuple[list[tuple[s
             if rec is None:
                 continue
             interesting.append(rec)
-            if rec.get("type") == "PLANNER_RESPONSE" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool):
+            if rec.get("type") == "PLANNER_RESPONSE" and _is_int(rec.get("step_index")):
                 step_index = rec["step_index"]
                 for offset, call in enumerate(rec.get("tool_calls") or [], start=1):
                     if isinstance(call, dict):
@@ -752,13 +753,7 @@ def antigravity_skill_signals(path: Path, since: datetime) -> tuple[list[tuple[s
             generic_spans.append((step, buf[pos:end]))
     if not interesting:
         return [], []
-    generics: dict[int, dict] = {}
-    for step, raw in generic_spans:
-        if step is not None and step not in needed_steps:
-            continue
-        rec = _parse_json_dict(raw)
-        if rec is not None and rec.get("type") == "GENERIC" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool):
-            generics[rec["step_index"]] = rec
+    generics = _parse_needed_generics(generic_spans, needed_steps)
     found: list[tuple[str, str]] = []
     children: list[str] = []
     for rec in _sort_by_step_index(interesting):
@@ -780,7 +775,7 @@ def antigravity_skill_signals(path: Path, since: datetime) -> tuple[list[tuple[s
                         skill_path = PurePosixPath(path_match.group(1).strip().replace("\\", "/"))
                         if skill_path.name == "SKILL.md" and skill_path.parent.name:
                             found.append((skill_path.parent.name, "SKILL.md"))
-        elif rtype == "PLANNER_RESPONSE" and isinstance(rec.get("step_index"), int) and not isinstance(rec.get("step_index"), bool):
+        elif rtype == "PLANNER_RESPONSE" and _is_int(rec.get("step_index")):
             step_index = rec["step_index"]
             for offset, call in enumerate(rec.get("tool_calls") or [], start=1):
                 if not isinstance(call, dict):
