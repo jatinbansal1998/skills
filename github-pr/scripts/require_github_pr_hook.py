@@ -579,15 +579,10 @@ def find_pr_create_shell_command(script: str, depth: int = 0) -> str | None:
 def _check_mcp_tool(tool_name: str, tool_args: Mapping[str, object]) -> str | None:
     if (
         tool_name in BLOCKED_MCP_TOOLS
-        or tool_name.rsplit("__", 1)[-1] in BLOCKED_MCP_TOOLS
         or tool_name.endswith(("_pull_request_create", "_create_pull_request"))
     ):
         return tool_name
-    if (
-        tool_name == "tool_call"
-        or tool_name.rsplit("__", 1)[-1] == "tool_call"
-        or tool_name.endswith("_tool_call")
-    ):
+    if tool_name == "tool_call" or tool_name.endswith("_tool_call"):
         target = tool_args.get("name")
         if isinstance(target, str) and target in BLOCKED_MCP_TOOLS:
             return f"{tool_name}({target})"

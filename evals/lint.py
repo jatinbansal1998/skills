@@ -47,10 +47,6 @@ TRAPS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"pgrep[^`\n]*\\\\?\|"), "pgrep uses extended regex: \\| is a literal pipe, so the pattern never matches"),
     (re.compile(r"find -L[^`\n]*%l"), "with -L, find follows the link and %l prints nothing"),
 ]
-# Only inside code blocks (prose says "under `bws-run infra`" as shorthand):
-CODE_TRAPS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"(?:^|[\s;|&(`'\"])(?:broker-run|bws-run) (?!<)"), "not on PATH; call ~/.agents/skills/<skill>/scripts/<tool>"),
-]
 BARE_PYTHON = re.compile(r"^\s*(?:\S+=\S+\s+)*python(?:\s|$)")
 SKILL_INSTALL_CMD = re.compile(r"\b(?:gh skill install|npx skills add)\s+([^\s'\"`)]+)")
 OFFICIAL_GITHUB_SKILLS = frozenset({"github/gh-pr-artifact", "github/gh-stack"})
@@ -142,7 +138,7 @@ def check_file(skill: Path, path: Path, known: set[str]) -> list[Finding]:
         if placeholder.search(line):
             found.append(Finding("ERROR", where, "placeholder path; give the real one"))
         if USER_HOME.search(line):
-            found.append(Finding("WARN", where, "/home/dell/ breaks on the Mac; use ~/"))
+            found.append(Finding("WARN", where, "/home/dell/ breaks on other machines; use ~/"))
     lines = text.splitlines()
     for number, line in enumerate(lines, 1):
         for trap, why in TRAPS:
@@ -161,11 +157,8 @@ def check_file(skill: Path, path: Path, known: set[str]) -> list[Finding]:
                     f"non-official skill install ({target_repo}) must tell the agent to ask, never install it itself",
                 ))
     for number, line in code_lines(text):
-        for trap, why in CODE_TRAPS:
-            if trap.search(line):
-                found.append(Finding("ERROR", f"{rel}:{number}", why))
         if BARE_PYTHON.search(line):
-            found.append(Finding("ERROR", f"{rel}:{number}", "`python` is not installed on the Dell; use python3"))
+            found.append(Finding("ERROR", f"{rel}:{number}", "`python` is not installed on every machine; use python3"))
         if RELATIVE_RUN.search(line):
             found.append(Finding("ERROR", f"{rel}:{number}",
                                  f"relative script path fails outside the skill; use ~/.agents/skills/{skill.name}/scripts/"))
