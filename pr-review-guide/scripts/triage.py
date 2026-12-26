@@ -58,8 +58,92 @@ class FileChange:
     kind: str = "code"
 
 
-def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=check, errors="replace")
+def git(*args: str, check: bool = True, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        input=input_text,
+        capture_output=True,
+        text=True,
+        check=check,
+        errors="replace",
+    )
+
+
+def linguist_generated_paths(head: str, paths: list[str]) -> set[str]:
+    """Batch-check linguist-generated attributes across all candidate paths in one git call."""
+    if not paths:
+        return set()
+    out = git(
+        "check-attr",
+        "--source",
+        head,
+        "--stdin",
+        "-z",
+        "linguist-generated",
+        check=False,
+        input_text="\0".join(paths) + "\0",
+    ).stdout
+    fields = out.split("\0")
+    found: set[str] = set()
+    for i in range(0, len(fields) - 2, 3):
+        path, _attr, value = fields[i], fields[i + 1], fields[i + 2]
+        if value in ("true", "set"):
+            found.add(path)
+    return found
+
+
+def generated_header_paths(head: str, paths: list[str]) -> set[str]:
+    """Batch-read file headers in one git cat-file --batch -Z call and match GENERATED_HEADER."""
+    if not paths:
+        return set()
+    batch_in = b"".join(f"{head}:{path}\0".encode() for path in paths)
+    raw = subprocess.run(
+        ["git", "cat-file", "--batch", "-Z"],
+        input=batch_in,
+        capture_output=True,
+        check=False,
+    ).stdout
+    found: set[str] = set()
+    pos = 0
+    total = len(raw)
+    for path in paths:
+        if pos >= total:
+            break
+        nul = raw.find(b"\0", pos)
+        if nul == -1:
+            break
+        header = raw[pos:nul].decode("utf-8", errors="replace")
+        pos = nul + 1
+        parts = header.rsplit(" ", 2)
+        if len(parts) != 3 or not parts[2].isdigit():
+            continue
+        obj_type, size = parts[1], int(parts[2])
+        body = raw[pos:pos + size]
+        pos += size + 1  # skip trailing NUL delimiter after content
+        if obj_type != "blob":
+            continue
+        top = body.split(b"\n", 5)[:5]
+        if GENERATED_HEADER.search(b"\n".join(top).decode("utf-8", errors="replace")):
+            found.add(path)
+    return found
+
+
+def non_whitespace_paths(base: str, head: str) -> set[str]:
+    """Files with non-whitespace changes between base and head in one git diff call."""
+    # --name-only inspects tree OIDs and ignores -w; --numstat runs the text diff and prints 0/0 for ws-only files.
+    fields = git("diff", "-M", "-C", "-w", "--ignore-blank-lines", "--numstat", "-z", base, head, check=False).stdout.split("\0")
+    found: set[str] = set()
+    i = 0
+    while i < len(fields) and fields[i]:
+        added, removed, path = fields[i].split("\t", 2)
+        if path == "":
+            path = fields[i + 2]
+            i += 3
+        else:
+            i += 1
+        if added != "0" or removed != "0":
+            found.add(path)
+    return found
 
 
 def read_changes(base: str, head: str) -> dict[str, FileChange]:
@@ -109,30 +193,26 @@ def count_moved(base: str, head: str, changes: dict[str, FileChange]) -> None:
             current.moved += 1
 
 
-def is_generated(change: FileChange, head: str) -> bool:
-    if change.path.rsplit("/", 1)[-1] in LOCKFILES or GENERATED_PATH.search(change.path):
-        return True
-    attr = git("check-attr", "--source", head, "linguist-generated", "--", change.path, check=False).stdout
-    if attr.strip().endswith((": true", ": set")):
-        return True
-    if change.status.startswith("D") or change.binary:
-        return False
-    top = git("show", f"{head}:{change.path}", check=False).stdout.splitlines()[:5]
-    return bool(GENERATED_HEADER.search("\n".join(top)))
-
-
-def classify(change: FileChange, base: str, head: str) -> str:
+def classify(
+    change: FileChange,
+    generated_attrs: set[str],
+    generated_headers: set[str],
+    non_ws_paths: set[str],
+) -> str:
     churn = change.added + change.removed
-    if is_generated(change, head):
+    if (
+        change.path.rsplit("/", 1)[-1] in LOCKFILES
+        or GENERATED_PATH.search(change.path)
+        or change.path in generated_attrs
+        or change.path in generated_headers
+    ):
         return "generated"
     if change.status.startswith("D"):
         return "deleted"
     if change.status in ("R100", "C100"):
         return "rename-only"
-    if change.status.startswith("M") and churn and not change.binary:
-        if git("diff", "-w", "--ignore-blank-lines", "--quiet", base, head, "--", change.path,
-               check=False).returncode == 0:
-            return "whitespace-only"
+    if change.status.startswith("M") and churn and not change.binary and change.path not in non_ws_paths:
+        return "whitespace-only"
     if churn >= 10 and change.moved / churn >= 0.8:
         return "moved"
     if DOCS_PATH.search(change.path):
@@ -154,8 +234,27 @@ def main() -> None:
     base, head = sys.argv[1], sys.argv[2]
     changes = read_changes(base, head)
     count_moved(base, head, changes)
+
+    attr_candidates = [
+        c.path for c in changes.values()
+        if c.path.rsplit("/", 1)[-1] not in LOCKFILES and not GENERATED_PATH.search(c.path)
+    ]
+    generated_attrs = linguist_generated_paths(head, attr_candidates)
+    header_candidates = [
+        path for path in attr_candidates
+        if path not in generated_attrs
+        and not changes[path].status.startswith("D")
+        and not changes[path].binary
+    ]
+    generated_headers = generated_header_paths(head, header_candidates)
+    has_modified = any(
+        c.status.startswith("M") and (c.added + c.removed) and not c.binary
+        for c in changes.values()
+    )
+    non_ws_paths = non_whitespace_paths(base, head) if has_modified else set()
+
     for change in changes.values():
-        change.kind = classify(change, base, head)
+        change.kind = classify(change, generated_attrs, generated_headers, non_ws_paths)
 
     rows = sorted(changes.values(), key=lambda c: (KINDS.index(c.kind), -(c.added + c.removed)))
     print("| kind | status | file | + | - | moved |")
