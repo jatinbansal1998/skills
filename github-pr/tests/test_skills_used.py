@@ -93,6 +93,30 @@ class SkillsUsedTests(unittest.TestCase):
 
         self.assertEqual(skills_used.session_log(self.projects, None, Path("/home/u/.t3/repo")), newer)
 
+    def test_cli_reads_claude_session_by_id_and_fails_cleanly_when_missing(self) -> None:
+        claude_config = self.projects / "claude-config"
+        session_file = claude_config / "projects" / "-repo" / "sess-123.jsonl"
+        write_log(session_file, [*called("writing-tests"), typed("doc-style")])
+
+        base_env = {"PATH": os.environ.get("PATH", ""), "CLAUDE_CONFIG_DIR": str(claude_config)}
+        ok = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT)],
+            env={**base_env, "CLAUDE_CODE_SESSION_ID": "sess-123"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(ok.stdout.strip(), "writing-tests, doc-style")
+
+        missing = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT)],
+            env={**base_env, "CLAUDE_CODE_SESSION_ID": "missing-id"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("no Claude Code session log found", missing.stderr)
+
 
 def ag_user_input(step: int, request: str, skill_meta: str = "") -> dict:
     """What Antigravity logs for a user message, with optional slash-command metadata."""

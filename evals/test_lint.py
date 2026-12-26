@@ -1,11 +1,15 @@
 """Regression checks for Markdown examples in skill references."""
 
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import lint
+
+LINT_SCRIPT = Path(__file__).resolve().parent / "lint.py"
 
 
 class MarkdownLinksTest(unittest.TestCase):
@@ -182,6 +186,98 @@ class EnforceRulesLintTests(unittest.TestCase):
                     "non-official skill install (jatinbansal1998/skills) must tell the agent to ask, never install it itself",
                 )],
             )
+
+
+class FrontmatterAndFileRulesTest(unittest.TestCase):
+    def test_frontmatter_rules_flag_invalid_missing_overlong_and_manual_only_gaps(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            skill = root / "sample"
+            skill.mkdir()
+
+            self.assertEqual(
+                [f.message for f in lint.check_frontmatter(skill, "# no frontmatter\n", {"sample"})],
+                ["no YAML frontmatter"],
+            )
+            bad_yaml = lint.check_frontmatter(skill, "---\nname: [broken\n---\n", {"sample"})
+            self.assertEqual(len(bad_yaml), 1)
+            self.assertIn("not valid YAML", bad_yaml[0].message)
+
+            overlong = "a" * (lint.DESCRIPTION_MAX + 5)
+            text = (
+                "---\n"
+                "name: wrong\n"
+                f"description: \"{overlong} Not for other (ghost-skill).\"\n"
+                "when_to_use: always\n"
+                "disable-model-invocation: true\n"
+                "---\n"
+            )
+            messages = [f.message for f in lint.check_frontmatter(skill, text, {"sample"})]
+            self.assertTrue(any("differs from folder" in m for m in messages))
+            self.assertTrue(any("max 300" in m for m in messages))
+            self.assertTrue(any("folded block" in m for m in messages))
+            self.assertTrue(any("when_to_use" in m for m in messages))
+            self.assertTrue(any("unknown skill (ghost-skill)" in m for m in messages))
+            self.assertTrue(any("agents/openai.yaml" in m for m in messages))
+
+            no_trigger = "---\nname: sample\ndescription: >-\n  Does things.\n---\n"
+            self.assertEqual(
+                [(f.level, f.message) for f in lint.check_frontmatter(skill, no_trigger, {"sample"})],
+                [("WARN", "description has no `Use when` trigger clause")],
+            )
+
+    def test_file_traps_paths_and_full_lint_pass_and_fail(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            skill = root / "demo"
+            (skill / "references").mkdir(parents=True)
+            (root / ".claude-plugin").mkdir()
+            (root / ".claude-plugin" / "plugin.json").write_text('{"skills": ["./demo"]}')
+            (root / "README.md").write_text("[demo](demo/SKILL.md)\n")
+            (skill / "references" / "notes.md").write_text("# Notes without verified header\n")
+            big_padding = "x" * (lint.BODY_BUDGET + 50)
+            (skill / "SKILL.md").write_text(
+                "---\nname: demo\ndescription: >-\n  Demo skill. Use when testing.\n---\n"
+                "See `~/.agents/skills/demo/scripts/missing.py` and `references/nope.md` and `scripts/other.py`.\n"
+                "Also uses `nonexistent` skill at /path/to/demo and /home/dell/foo.\n"
+                "Trap $SKILL_DIR and pgrep foo\\|bar and find -L . -printf %l.\n"
+                "| cmd | `rg a\\|b` |\n"
+                "```bash\n"
+                "python script.py\n"
+                "python3 scripts/local.py\n"
+                "```\n"
+                f"{big_padding}\n"
+            )
+            with patch.object(lint, "REPO", root):
+                findings = lint.lint()
+            messages = [(f.level, f.message) for f in findings]
+            for expected_sub in (
+                "~/.agents/skills/demo/scripts/missing.py does not exist",
+                "`references/nope.md` does not exist",
+                "`scripts/other.py` does not exist",
+                "names unknown skill `nonexistent`",
+                "placeholder path",
+                "/home/dell/ breaks",
+                "$SKILL_DIR is set by nothing",
+                "pgrep uses extended regex",
+                "find follows the link",
+                "command with \\| in a table cell",
+                "use python3",
+                "relative script path fails",
+                "budget 10000",
+                "Last verified: YYYY-MM-DD",
+            ):
+                with self.subTest(expected=expected_sub):
+                    self.assertTrue(any(expected_sub in msg for _, msg in messages), messages)
+
+    def test_real_cli_passes_on_repository(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, "-I", str(LINT_SCRIPT)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("0 errors", proc.stdout)
 
 
 if __name__ == "__main__":

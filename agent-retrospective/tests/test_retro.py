@@ -18,56 +18,121 @@ spec.loader.exec_module(retro)
 
 
 class InventoryTests(unittest.TestCase):
-    def session(self, name: str) -> retro.Session:
-        moment = datetime(2026, 10, 31, tzinfo=timezone.utc)
-        return retro.Session(Path(name), "Codex", turns=[
-            (moment, "you", "# AGENTS.md instructions\nInjected rules"),
-            (moment, "you", "<skill>Injected skill</skill>"),
-            (moment, "you", "<environment_context>Injected environment</environment_context>"),
-            (moment, "you", "Fix missing broker health checks"),
-            (moment, "agent", "Detailed final reply"),
-        ])
+    def setUp(self) -> None:
+        self.tmp = Path(self.enterContext(__import__("tempfile").TemporaryDirectory()))
+        self.claude = self.tmp / "claude"
+        self.codex = self.tmp / "codex"
+        self.grok = self.tmp / "grok"
+        for folder in (self.claude, self.codex, self.grok):
+            folder.mkdir()
+        self.enterContext(
+            patch.dict(
+                retro.ROOTS,
+                {"Claude Code": self.claude, "Codex": self.codex, "Grok": self.grok},
+                clear=True,
+            )
+        )
 
-    def run_cli(self, *args: str, sessions: list[retro.Session] | None = None) -> str:
+    def write_codex_session(self, name: str, start: datetime, *, extra_turns: list[tuple[datetime, str, str]] | None = None) -> Path:
+        ts = start.isoformat().replace("+00:00", "Z")
+        records: list[dict] = [
+            {"type": "session_meta", "timestamp": ts, "payload": {"cwd": "/repo/app"}},
+            {"type": "response_item", "timestamp": ts, "payload": {"type": "message", "role": "user", "content": "# AGENTS.md instructions\nInjected rules"}},
+            {"type": "response_item", "timestamp": ts, "payload": {"type": "message", "role": "user", "content": "<skill>Injected skill</skill>"}},
+            {"type": "response_item", "timestamp": ts, "payload": {"type": "message", "role": "user", "content": "<environment_context>Injected environment</environment_context>"}},
+            {"type": "response_item", "timestamp": ts, "payload": {"type": "message", "role": "user", "content": "Fix missing broker health checks"}},
+            {"type": "event_msg", "timestamp": ts, "payload": {"type": "item_completed", "item": {"type": "AgentMessage", "content": "Detailed final reply"}}},
+        ]
+        for moment, role, body in extra_turns or []:
+            records.append({
+                "type": "response_item",
+                "timestamp": moment.isoformat().replace("+00:00", "Z"),
+                "payload": {"type": "message", "role": role, "content": body},
+            })
+        path = self.codex / name
+        path.write_text("\n".join(json.dumps(r) for r in records))
+        return path
+
+    def run_cli(self, *args: str) -> str:
         output = io.StringIO()
-        with patch.object(sys, "argv", [str(SCRIPT), *args]), patch.object(
-            retro, "sessions", return_value=sessions if sessions is not None else [self.session("older.jsonl"), self.session("newer.jsonl")]
-        ), contextlib.redirect_stdout(output):
+        with patch.object(sys, "argv", [str(SCRIPT), *args]), contextlib.redirect_stdout(output):
             retro.main()
         return output.getvalue()
 
-    def test_inventory_uses_actual_prompt_without_transcript(self) -> None:
+    def test_inventory_reads_real_claude_codex_and_grok_logs_without_injected_or_blob_noise(self) -> None:
+        now = datetime.now(timezone.utc)
+        now_s = now.isoformat().replace("+00:00", "Z")
+        compact = lambda obj: json.dumps(obj, separators=(",", ":"))
+
+        self.write_codex_session("codex-1.jsonl", now - timedelta(minutes=10))
+        claude_lines = [
+            {"type": "api-request-blob", "timestamp": now_s, "message": {"content": "blob noise"}},
+            {"parentUuid": "p", "attachment": {"type": "prompt_snapshot", "body": "x" * 1000}, "type": "attachment"},
+            {"type": "ai-title", "aiTitle": "Claude Title", "timestamp": now_s},
+            {"type": "user", "turnOrigin": "human", "timestamp": now_s, "cwd": "/repo/app",
+             "message": {"role": "user", "content": "Investigate order retries"}},
+            {"type": "user", "timestamp": now_s, "message": {"role": "user", "content": [{"type": "tool_result", "content": "ignored"}]}},
+            {"type": "assistant", "timestamp": now_s, "isSidechain": True, "message": {"content": [{"type": "text", "text": "sidechain ignored"}]}},
+            {"type": "assistant", "timestamp": now_s, "message": {"content": [{"type": "text", "text": "Found retry bug."}]}},
+        ]
+        claude_path = self.claude / "claude-1.jsonl"
+        claude_path.write_text("\n".join(compact(line) for line in claude_lines))
+
+        # Helper session must be filtered out of inventory
+        helper_path = self.claude / "helper.jsonl"
+        helper_path.write_text(compact({
+            "type": "user", "turnOrigin": "human", "timestamp": now_s,
+            "message": {"role": "user", "content": "You generate concise git branch names"},
+        }))
+
+        # Grok: chat_history.jsonl takes precedence over prompt_history.jsonl
+        (self.grok / "chat_history.jsonl").write_text("\n".join(json.dumps(r) for r in [
+            {"type": "user", "timestamp": now_s, "message": "Summarize market breadth"},
+            {"type": "assistant", "timestamp": now_s, "content": "Breadth improved."},
+        ]))
+        (self.grok / "prompt_history.jsonl").write_text(json.dumps({"timestamp": now_s, "prompt": "Should be skipped"}))
+
         output = self.run_cli()
-        self.assertIn("Fix missing broker health checks", output)
-        self.assertIn("newer.jsonl", output)
+        self.assertIn("sessions: 3 | shown: 3", output)
+        self.assertIn("[Codex] Fix missing broker health checks", output)
+        self.assertIn("[Claude Code] Investigate order retries", output)
+        self.assertIn("[Grok] Summarize market breadth", output)
         self.assertNotIn("Injected", output)
         self.assertNotIn("Detailed final reply", output)
+        self.assertNotIn("Should be skipped", output)
+        self.assertNotIn("concise git branch names", output)
+
+        shown_claude = self.run_cli("--show", str(claude_path))
+        self.assertIn("=== Claude Title [Claude Code]", shown_claude)
+        self.assertIn("Found retry bug.", shown_claude)
+        self.assertNotIn("sidechain ignored", shown_claude)
 
     def test_default_inventory_is_capped(self) -> None:
-        sessions = [self.session(f"session-{i}.jsonl") for i in range(31)]
-        output = self.run_cli(sessions=sessions)
-        self.assertEqual(30, sum(line.startswith("  session-") for line in output.splitlines()))
+        now = datetime.now(timezone.utc)
+        for i in range(31):
+            self.write_codex_session(f"session-{i:02d}.jsonl", now - timedelta(minutes=31 - i))
+        output = self.run_cli()
+        self.assertEqual(30, sum(line.startswith("  ") and "session-" in line for line in output.splitlines()))
         self.assertIn("sessions: 31 | shown: 30", output)
 
     def test_limit_selects_latest_activity_not_start(self) -> None:
-        older = self.session("older-active.jsonl")
-        newer = self.session("newer-idle.jsonl")
-        moment = older.turns[-1][0]
-        newer.turns = [(time + timedelta(hours=1), role, text) for time, role, text in newer.turns]
-        older.turns.append((moment + timedelta(hours=2), "agent", "Recent activity"))
-        output = self.run_cli("--limit", "1", sessions=[older, newer])
+        now = datetime.now(timezone.utc)
+        self.write_codex_session(
+            "older-active.jsonl",
+            now - timedelta(hours=3),
+            extra_turns=[(now - timedelta(minutes=5), "assistant", "Recent activity")],
+        )
+        self.write_codex_session("newer-idle.jsonl", now - timedelta(hours=1))
+        output = self.run_cli("--limit", "1")
         self.assertIn("older-active.jsonl", output)
         self.assertNotIn("newer-idle.jsonl", output)
         self.assertIn("shown: 1", output)
 
     def test_show_preserves_injected_context_and_reply(self) -> None:
-        output = io.StringIO()
-        with patch.object(sys, "argv", [str(SCRIPT), "--show", "selected.jsonl"]), patch.object(
-            retro, "read", return_value=self.session("selected.jsonl")
-        ), contextlib.redirect_stdout(output):
-            retro.main()
-        self.assertIn("Injected rules", output.getvalue())
-        self.assertIn("Detailed final reply", output.getvalue())
+        selected = self.write_codex_session("selected.jsonl", datetime.now(timezone.utc))
+        output = self.run_cli("--show", str(selected))
+        self.assertIn("Injected rules", output)
+        self.assertIn("Detailed final reply", output)
 
 
 class ToolCallTests(unittest.TestCase):
