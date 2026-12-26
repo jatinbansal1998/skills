@@ -138,7 +138,7 @@ def check_file(skill: Path, path: Path, known: set[str]) -> list[Finding]:
         if placeholder.search(line):
             found.append(Finding("ERROR", where, "placeholder path; give the real one"))
         if USER_HOME.search(line):
-            found.append(Finding("WARN", where, "/home/dell/ breaks on the Mac; use ~/"))
+            found.append(Finding("WARN", where, "/home/dell/ breaks on other machines; use ~/"))
     lines = text.splitlines()
     for number, line in enumerate(lines, 1):
         for trap, why in TRAPS:
@@ -158,7 +158,7 @@ def check_file(skill: Path, path: Path, known: set[str]) -> list[Finding]:
                 ))
     for number, line in code_lines(text):
         if BARE_PYTHON.search(line):
-            found.append(Finding("ERROR", f"{rel}:{number}", "`python` is not installed on the Dell; use python3"))
+            found.append(Finding("ERROR", f"{rel}:{number}", "`python` is not installed on every machine; use python3"))
         if RELATIVE_RUN.search(line):
             found.append(Finding("ERROR", f"{rel}:{number}",
                                  f"relative script path fails outside the skill; use ~/.agents/skills/{skill.name}/scripts/"))
