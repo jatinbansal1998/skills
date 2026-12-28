@@ -14,7 +14,7 @@ Agent skills for Claude Code, Codex and other agents that read `SKILL.md`.
 | [`writing-tests`](writing-tests/SKILL.md) | Write integration tests, not unit tests: real wiring, real dependencies, and stubs built from recorded traffic for third-party services. |
 | [`verify-change`](verify-change/SKILL.md) | Prove a change works by running the real program through what changed, plus one case that should fail, and record the repo's steps where none exist. |
 | [`enforce-rules`](enforce-rules/SKILL.md) | Turn repeated PR comments, CI failures, agent mistakes and broken prose rules into deterministic checks. |
-| [`optimize-repo`](optimize-repo/SKILL.md) | Periodic repo optimization sweep across enforceable rules, CI speed, performance, dead code and test suite hygiene. Run it with `/optimize-repo`. |
+| [`optimize-repo`](optimize-repo/SKILL.md) | Periodic repo optimization sweep across enforceable rules, dead code, architecture, test suite hygiene, CI speed and cost, and performance. Run it with `/optimize-repo`. |
 
 ## Install
 
@@ -27,7 +27,7 @@ gh skill install jatinbansal1998/skills --all --scope user --agent universal    
 ```
 
 For Claude Code, also pass `--agent claude-code` (Claude Code reads `~/.claude/skills`, while
-`pr-review-guide`, `agent-retrospective` and `github-pr` run helper scripts from `~/.agents/skills/`,
+`pr-review-guide`, `agent-retrospective`, `github-pr` and `optimize-repo` run helper scripts from `~/.agents/skills/`,
 which `--agent universal` populates).
 
 `github-pr` uses GitHub's official `gh-pr-artifact` and `gh-stack` extensions and skills for PR

@@ -40,6 +40,8 @@ Where the repo's own agent rules or testing policy differ, they win.
 - Drop or merge a test only when a kept test provably covers it; delete tests
   of paths no real input reaches.
 - A speed-up may change time and start-up, never what the program sees.
+- To make a suite faster, find where its time goes first:
+  [references/slow-tests.md](references/slow-tests.md).
 
 ## Cleaning up a test suite
 
