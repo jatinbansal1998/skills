@@ -40,8 +40,10 @@ Where the repo's own agent rules or testing policy differ, they win.
 - Drop or merge a test only when a kept test provably covers it; delete tests
   of paths no real input reaches.
 - A speed-up may change time and start-up, never what the program sees.
-- To make a suite faster, find where its time goes first:
-  [references/slow-tests.md](references/slow-tests.md).
+- To make a suite faster, rank tests by measured time first. If they add up to
+  much less than the whole run, the time is in start-up (app contexts,
+  containers, browsers): share one instance with isolated state. Then fix
+  sleeps, then the slowest tests, then add parallel workers.
 
 ## Cleaning up a test suite
 

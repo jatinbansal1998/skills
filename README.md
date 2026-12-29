@@ -10,7 +10,7 @@ Agent skills for Claude Code, Codex and other agents that read `SKILL.md`.
 | [`doc-style`](doc-style/SKILL.md) | Write and revise docs tersely: short sentences, nothing said twice, every term defined, only known facts. |
 | [`requirements-doc`](requirements-doc/SKILL.md) | Write an early product requirements and phase-planning doc: what each phase delivers, no design. |
 | [`agent-retrospective`](agent-retrospective/SKILL.md) | Review recent agent sessions for repeated mistakes and unused skills, and propose rule, skill or tool fixes. |
-| [`code-cleanup`](code-cleanup/SKILL.md) | Cut dead code, orphans and needless layers from a branch or a whole repo, with proof that behavior did not change. Run it with `/code-cleanup`. |
+| [`code-cleanup`](code-cleanup/SKILL.md) | Cut dead code, orphans and needless layers from a branch or a whole repo, with proof that behavior did not change. |
 | [`writing-tests`](writing-tests/SKILL.md) | Write integration tests, not unit tests: real wiring, real dependencies, and stubs built from recorded traffic for third-party services. |
 | [`verify-change`](verify-change/SKILL.md) | Prove a change works by running the real program through what changed, plus one case that should fail, and record the repo's steps where none exist. |
 | [`enforce-rules`](enforce-rules/SKILL.md) | Turn repeated PR comments, CI failures, agent mistakes and broken prose rules into deterministic checks. |

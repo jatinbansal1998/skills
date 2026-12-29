@@ -18,25 +18,17 @@ agent rules (AGENTS.md, CLAUDE.md) differ from this skill, they win.
 |---|---|---|
 | `audit` (default) | All 6 axes | Diagnose read-only and propose ranked cuts/fixes before editing |
 | `rules` | Enforceable rules | Load `enforce-rules` |
-| `cleanup` | Dead code, orphans, shallow layers | Hand over to `/code-cleanup` |
-| `architecture` | Modules that are hard to change or test | Hand over to `/improve-codebase-architecture` |
+| `cleanup` | Dead code, orphans, shallow layers | Load `code-cleanup` |
+| `architecture` | Modules that are hard to change or test | Follow **Architecture mode** below |
 | `tests` | Test suite hygiene and speed | Load `writing-tests` |
 | `ci` | CI waiting time and cost | Follow [references/ci.md](references/ci.md) |
-| `perf` | Runtime, build, or startup speed | Follow [references/perf.md](references/perf.md) |
-
-| File | Read when | Holds |
-|---|---|---|
-| [references/ci.md](references/ci.md) | Auditing or changing CI | `ci-usage.sh`, the order of attack, traps, sources with published numbers |
-| [references/perf.md](references/perf.md) | Auditing or changing speed | Profiling rules and a command per language |
+| `perf` | Runtime, build, or startup speed | Follow **CI and perf rules** below |
 
 ## Sibling skills
 
-- **Load** `enforce-rules` and `writing-tests` yourself.
-- **Hand over** `code-cleanup` and `improve-codebase-architecture`: only the
-  user can start them, and agents are blocked from loading them. Give the user
-  the command to type and the area to name (`/code-cleanup src/billing`), then
-  stop. Do not read their files to run them another way.
-- After applying a fix on any axis, prove it with `verify-change`.
+Load the skill an axis names yourself; never hand the user a command to type.
+In `audit` mode, tell it to list findings only. After applying a fix on any axis,
+prove it with `verify-change`.
 
 If a needed skill is missing, **ask** the user to install it with one of these;
 never install it yourself:
@@ -44,8 +36,8 @@ never install it yourself:
 ```bash
 gh skill install jatinbansal1998/skills <name> --scope user
 npx skills add jatinbansal1998/skills -g -s <name>
-# improve-codebase-architecture and the skills it calls:
-npx skills add mattpocock/skills -g -s improve-codebase-architecture -s codebase-design -s domain-modeling -s grilling
+# For architecture mode:
+npx skills add mattpocock/skills -g -s codebase-design -s grilling
 ```
 
 If the user prefers not to install it, handle that axis directly using its goal
@@ -59,9 +51,20 @@ in the Modes table.
   profiles, and repeated fixup/lint failures, citing the exact command behind
   each number.
 - Present one ranked menu by impact against risk, with a clear default pick.
-  For an axis that is handed over, the item is the command to type.
 - Apply each selected axis as its own isolated change so behavior and timing
   diffs stay easy to verify.
+
+## Architecture mode
+
+1. Load `codebase-design` for its vocabulary and its deletion test.
+2. Start where changes concentrate: the area the user named, else the files
+   that change most often in `git log`. Read the repo's glossary and design
+   decisions (ADRs) first, and do not reopen a settled one without new evidence.
+3. Look for modules whose interface is as complex as their code, one concept
+   spread over many files, and code that is hard to test from outside.
+4. List each candidate with its files, the friction and its evidence, the
+   proposed shape, what gets easier to test, and the risk. Recommend one.
+5. Once the user picks, settle the design with `grilling` before editing.
 
 ## CI and perf rules
 
@@ -71,3 +74,7 @@ in the Modes table.
 - **`perf`**: profile the real workload first and fix one bottleneck at a time.
   Report before/after numbers from the same input and hardware, and revert any
   optimization whose measured gain does not justify its complexity.
+  - Split the time first: working or waiting (disk, network, locks)? A CPU
+    profile does not show waiting.
+  - Look for repeated work before slow work: a query or file read per item, the
+    same parse twice, results nobody uses.

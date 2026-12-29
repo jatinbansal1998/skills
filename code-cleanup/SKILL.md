@@ -2,8 +2,8 @@
 name: code-cleanup
 description: >-
   Cut dead code, orphans and needless layers from the current branch or a whole
-  repo, with proof that behavior did not change. Invoked explicitly only.
-disable-model-invocation: true
+  repo, with proof that behavior did not change. Use when asked to clean up or
+  shrink code, or for optimize-repo's cleanup axis. Not as an unasked extra step.
 ---
 
 # Code cleanup
@@ -74,8 +74,8 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
    difference, and the delivery: code that is not merged yet is rebuilt from
    the base rather than landed and deleted later. Keep the rework inside the
    modules the branch already changes, and only where integration or parity tests cover
-   it (or the first PR adds them). Anything wider is an architecture review
-   (`improve-codebase-architecture` from mattpocock/skills), not this branch.
+   it (or the first PR adds them). Anything wider is `optimize-repo`'s architecture
+   mode, not this branch.
 4. **Delete** the leftovers in this branch (on the default branch, create a
    branch first), one commit per item, once the **Unused** rules hold (for a
    collapsed layer: the **Proof** output is unchanged). If the user only asked

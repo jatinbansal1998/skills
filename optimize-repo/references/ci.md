@@ -2,117 +2,54 @@
 
 Last verified: 2026-12-29
 
-Examples are GitHub Actions; the order of attack holds for any CI.
-
 Waiting time and cost are different goals, and one change often trades one for
-the other: more shards cut the wait and add billed setup. Public repos pay nothing for standard runners, so there only
-the wait and the concurrency limit matter.
+the other: more shards cut the wait and add billed setup. Public repos pay
+nothing for standard GitHub runners, so there only the wait matters.
 
 ## Measure
 
-```bash
-~/.agents/skills/optimize-repo/scripts/ci-usage.sh <owner/repo> 7   # days; needs gh and jq, read-only
-```
+`scripts/ci-usage.sh <owner/repo> [days]` in this skill's folder (read-only)
+shows job minutes by workflow and trigger, minutes lost to cancelled and failed
+jobs, minutes per PR branch, and run and queue time per job.
 
-| It shows | Go to |
-|---|---|
-| Many cancelled or failed minutes, or a trigger that gates nothing | 1. Run less |
-| High `queue_p50` or `queue_p95` | 2. Stop queueing |
-| Many jobs of a minute or less | 3. Cut setup |
-| One job is `slowest` in most runs | 4. Shorten the slowest job |
-| All of that is done and the bill is still high | 5. Change the runner |
+- Track minutes per PR and p50/p95 wait, not the monthly total, which moves with
+  the number of PRs.
+- A healthy median of passing runs hides the cancelled ones: look at minutes by
+  how each run ended.
 
-Then read the slowest job's steps
-(`gh run view <run id> -R <owner/repo> --json jobs`) and its log: is the time
-setup, waiting, or work?
+## Order of attack
 
-Track minutes per PR and p50/p95 wait, not the monthly total: the total moves
-with the number of PRs. Add up minutes by how each run ended, because a healthy
-median of passing runs hides the cancelled ones.
+Work down the list; earlier steps usually save both time and money.
 
-## 1. Run less
+1. **Run less.** Cancel superseded PR runs, but push less often too: cancelled
+   minutes are still billed. Fix flaky tests instead of retrying. Drop runs that
+   gate nothing. Run only what a change can reach, with a full run before release.
+2. **Stop queueing.** If jobs wait for a runner, start fewer jobs. The limit is
+   shared by every repo in the account, so another shard makes it worse.
+3. **Cut setup.** Every job repeats checkout and install and is billed rounded up
+   to a minute, so merge short jobs. Prove each cache hits and saves more time
+   than it costs to download.
+4. **Shorten the slowest job.** Only the longest chain of dependent jobs sets the
+   wait. Remove waste inside it (sleeps, one app or browser start per test)
+   before sharding, then balance shards by measured time.
+5. **Change the runner.** Compare cost per finished job, not the rate: a machine
+   at twice the price is cheaper when it takes less than half the time.
 
-- Cancel superseded PR runs, never runs on the default branch or a deploy:
+## GitHub Actions traps
 
-  ```yaml
-  concurrency:
-    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-  ```
-
-- Cancelled minutes are still billed. Fewer pushes beat faster cancelling: run
-  the affected checks locally and push review fixes together.
-- A flaky test wastes a whole run each time. Fix it instead of retrying it.
-- Drop the `push` run after a merge when the PR ran the same checks and nothing
-  waits for it. Two costs: PRs merged back to back are never tested together
-  (a merge queue closes that gap), and the shared cache goes stale (step 3).
-- Skip by path only what cannot change the result. A workflow skipped by
-  `paths` leaves a **required** check pending forever; a job skipped by `if:`
-  counts as passed. With required checks, use a `changes` job and `if:`.
-- A final gate job over `needs` runs with `if: always()` and fails on any
-  `failure` or `cancelled` result. Without `always()` it is skipped when a job
-  fails, and skipped counts as passed.
-- Run only the tests a change can reach when the test runner or build tool
-  knows the dependency graph. Files read from disk or run as subprocesses are
-  not in that graph: list them. Keep a full run before release, and first
-  replay past failures to see that the selection would have caught them.
-
-## 2. Stop queueing
-
-- Count the jobs one PR starts, across all workflows, against the account's
-  limit (GitHub Free: 20 at once, 5 of them macOS, shared by every repo). Past
-  the limit, another shard makes the wait longer.
-- Run macOS and Windows on PRs only for code that differs there; run the rest
-  before release.
-
-## 3. Cut setup
-
-- Each job is billed rounded up to a minute and repeats checkout and install.
-  Merge short jobs, and run independent commands in parallel inside one job
-  (keep each exit code: `wait "$pid"` per process).
-- Prove each cache hits: read the restore line in the log of a second run. A
-  wrong `path` only warns, and a cache can cost more to download than it saves.
-- A cache saved by a `pull_request` run can be read only by that same PR. Shared
-  caches must be saved on the default branch, so keep one small `push` job there
-  that checks with `lookup-only` and fills a missing one. Entries unread for 7
-  days are deleted.
-- Cache keys never change content: bump the key when `path` changes.
-- Let one job save a cache that several jobs restore, or they race.
-- Docker: put rarely changed layers first, and export the cache with
-  `mode=max` for multi-stage builds.
-
-## 4. Shorten the slowest job
-
-- Only the longest chain of `needs` sets the wait. Remove a `needs` that passes
-  no artifact and guards nothing: lint need not finish before tests start.
-- Before sharding, remove waste inside the job: fixed sleeps, polling
-  intervals, a browser, container or app context started per test, the same
-  suite run twice for a second report format. This cuts wait and cost together.
-- Tests that mostly wait can use far more workers than cores. Try 2x and 4x on
-  the real runner and compare.
-- Then shard, balanced by measured time, not by file count. Stop when setup is
-  a large part of each shard or the slowest single test sets the time.
-- Move reports, uploads and comments off the path that gates the merge.
-
-## 5. Change the runner
-
-- Compare cost per finished job (minutes x rate), not the rate. A runner at
-  twice the rate is cheaper when it takes less than half the time. Trial both
-  sizes on the real job.
-- Labels, API calls and other light jobs fit the 1-core `ubuntu-slim` (15-minute
-  limit, no Docker). Arm Linux costs less than x64 where the build supports it.
-- Third-party runners can be cheaper or faster. Check how they round minutes,
-  and that they may see the job's secrets. Some report the host's CPU count, so
-  set test workers explicitly.
+- A workflow skipped by `paths` leaves a **required** check pending forever; a
+  job skipped by `if:` counts as passed.
+- A final gate job needs `if: always()` and must fail on failed or cancelled
+  jobs. Without it, it is skipped, which counts as passed.
+- A cache saved by a PR run is readable only by that PR. If nothing runs on the
+  default branch, no PR shares a cache.
+- Dropping the run after a merge means PRs merged back to back are never tested
+  together; a merge queue closes that gap.
 
 ## Prove it
 
-- Compare the same job over several runs before and after, with run IDs. One
-  run is noise, and a cache needs a second run.
-- Run `ci-usage.sh` again a week later. An unchanged number means the fix did
-  nothing: revert it.
-- To stop minutes creeping back, make adding a job or shard a reviewed change,
-  such as a check that fails when the job count passes a recorded limit.
+Compare the same job over several runs before and after, with run IDs, and
+measure again a week later. If the number did not move, revert.
 
 ## Sources
 
