@@ -41,6 +41,8 @@ Work down the list; earlier steps usually save both time and money.
   job skipped by `if:` counts as passed.
 - A final gate job needs `if: always()` and must fail on failed or cancelled
   jobs. Without it, it is skipped, which counts as passed.
+- Make that gate the only required check. A skipped matrix job never reports its
+  per-shard names, so requiring them blocks the PR.
 - A cache saved by a PR run is readable only by that PR. If nothing runs on the
   default branch, no PR shares a cache.
 - Dropping the run after a merge means PRs merged back to back are never tested
@@ -72,7 +74,23 @@ Rates and limits change: read them here instead of trusting a number above.
 | [Matt Bernier](https://mbernier.com/articles/cut-ci-bill-by-two-thirds) | Small private repo, $0.56 to $0.16 per PR. More shards raised the bill; dropping staging re-runs and a cheaper runner cut it |
 | [Floo](https://getfloo.com/blog/how-we-cut-github-actions-usage-by-66-percent) | 67 to 23 runner-minutes per PR. 59% of minutes went to runs a later push cancelled, so CI now runs once, when a draft is marked ready; a bigger runner was cheaper (sells runners) |
 | [Proofline](https://proofline.sh/blog/fast-and-cheap-ci/) | Median 18.4 to 8.0 min. Counting minutes by outcome exposed waste the median hid |
-| [ProntoPro](https://prontopro.engineering/blog/cutting-our-ci-p-95-from-54-to-13-minutes-without-nx-cloud) | P95 54 to 13 min. Faster tools gave the first half at lower cost; shards gave the rest at a higher one |
 | [Cal.com](https://cal.com/blog/how-we-cut-our-ci-wall-time-from-30-minutes-to-5-minutes) | 30 to 5 min. Fewer `needs`, caches checked without downloading them, then shards |
 | [Shopify](https://shopify.engineering/spark-joy-by-running-fewer-tests) | Test selection saved about 25% of compute, and how they measured missed failures |
 | [Slack](https://slack.engineering/handling-flaky-tests-at-scale-auto-detection-suppression/) | What flaky tests cost at scale (their fix hides them; prefer fixing) |
+
+### A live example: t3code
+
+[pingdotgg/t3code](https://github.com/pingdotgg/t3code) is a busy public monorepo
+that keeps tuning its CI. Its [ci.yml](https://github.com/pingdotgg/t3code/blob/main/.github/workflows/ci.yml)
+comments say why each job is shaped as it is, and its
+[CI pull requests](https://github.com/pingdotgg/t3code/pulls?q=is%3Apr+is%3Amerged+ci+in%3Atitle)
+record measurements and mistakes. Copy the reasoning, not the YAML: it runs on
+paid third-party runners at far higher volume than most repos.
+
+| Pull request | Idea |
+|---|---|
+| [#66047](https://github.com/pingdotgg/t3code/pull/66047), then [#67331](https://github.com/pingdotgg/t3code/pull/67331) | Decide what a change affects once, before starting the shards. The follow-up fixes the required checks this left pending |
+| [#65056](https://github.com/pingdotgg/t3code/pull/65056), [#64444](https://github.com/pingdotgg/t3code/pull/64444) | Drop caches that cost more to save than they win back; PRs restore but do not save, so they stop evicting shared caches |
+| [#65196](https://github.com/pingdotgg/t3code/pull/65196) | Reuse test results the default branch already passed, without giving forks credentials |
+| [#65197](https://github.com/pingdotgg/t3code/pull/65197) | Run independent checks side by side in one job instead of one after another |
+| [#49319](https://github.com/pingdotgg/t3code/pull/49319) | Deleted about half the tests by one rubric, reviewed the cuts and restored sole guards; local suite time fell 46% |
