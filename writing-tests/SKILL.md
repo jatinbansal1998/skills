@@ -27,6 +27,8 @@ Where the repo's own agent rules or testing policy differ, they win.
 
 - Break the code, watch the test fail, restore. A test that stays green under
   the break proves nothing.
+- Multi-clause checks short-circuit: include inputs that pass every earlier
+  clause and fail each later one (same-length mismatch past a length guard).
 - Before asserting that something did not happen, wait until it would have.
 - Never relax, retry, widen or skip to get green; name any weakening. A flaky
   test is a defect.
