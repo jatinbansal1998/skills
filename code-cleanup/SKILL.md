@@ -20,8 +20,7 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
 
 | File | Read when | Holds |
 |---|---|---|
-| [references/proving-unused.md](references/proving-unused.md) | A candidate the current branch did not add | Callers outside the repo, runtime evidence, history, the defence brief, the verdicts |
-| [references/tools.md](references/tools.md) | Running a dead-code finder | Commands per language and their false positives |
+| [references/proving-unused.md](references/proving-unused.md) | Running a dead-code finder, or a candidate the current branch did not add | What finders get wrong, callers outside the repo, runtime evidence, history, the defence brief, the verdicts |
 
 ## Branch mode
 
@@ -41,7 +40,7 @@ to check or plan, list the cuts and stop. Where the repo's own agent rules
      the job, not the name.
    - Unused additions: files, exports, functions, parameters, options, config
      keys and dependencies nothing in the final code uses. Run the repo's
-     dead-code finder ([references/tools.md](references/tools.md)) and keep
+     dead-code finder ([how](references/proving-unused.md)) and keep
      findings in files the branch touched.
    - Layers with one implementation the branch added (the **shallow layers**
      rule in Repo mode, step 2).

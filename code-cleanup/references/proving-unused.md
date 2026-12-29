@@ -1,17 +1,28 @@
 # Proving code is unused
 
-Last verified: 2026-12-04
+Last verified: 2026-12-29
 
 For one candidate the current branch did not add: a file, function, class,
 route, job, flag branch, config key or package. The **Unused** rules in
 SKILL.md apply first; this adds what code search alone cannot settle.
 
+## Dead-code finders
+
+- Use the repo's own finder script first, since it carries the repo's config.
+  Otherwise run the language's usual tool without adding it to the project.
+- A finding is a candidate, not proof. Finders miss what is loaded by name at
+  runtime: framework starters, drivers, plugins, routes, config files, test
+  fixtures. They also flag arguments a callback or override must keep.
+- Run it a second time without tests: code only tests use shows up then.
+- No findings is not proof either. Check that the tool covers the kind of code
+  in question (many skip public classes and methods) and that its confidence
+  threshold hides nothing.
+
 ## 1. Every name it answers to
 
 List the file path, exported names, the route path, the job, template or event
 name as a string, the package name and its import name, and the kebab, snake
-and camel spellings. `git grep -n` all of them, and run the finder from
-[tools.md](tools.md).
+and camel spellings. `git grep -n` all of them, and run a dead-code finder.
 
 ## 2. Ways in that skip the name
 
