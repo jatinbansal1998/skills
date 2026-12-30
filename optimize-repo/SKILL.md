@@ -21,7 +21,7 @@ agent rules (AGENTS.md, CLAUDE.md) differ from this skill, they win.
 | `cleanup` | Dead code, orphans, shallow layers | Load `code-cleanup` |
 | `architecture` | Modules that are hard to change or test | Follow **Architecture mode** below |
 | `tests` | Test suite hygiene and speed | Load `writing-tests` |
-| `ci` | CI waiting time and cost | Follow [references/ci.md](references/ci.md) |
+| `ci` | CI waiting time and cost | Load `tune-ci` and follow [references/ci.md](references/ci.md) |
 | `perf` | Runtime, build, or startup speed | Follow **CI and perf rules** below |
 
 ## Sibling skills
@@ -36,8 +36,9 @@ never install it yourself:
 ```bash
 gh skill install jatinbansal1998/skills <name> --scope user
 npx skills add jatinbansal1998/skills -g -s <name>
-# For architecture mode:
+# For architecture and ci modes:
 npx skills add mattpocock/skills -g -s codebase-design -s grilling
+npx skills add vincentkoc/vstack -g -s tune-ci
 ```
 
 If the user prefers not to install it, handle that axis directly using its goal
