@@ -151,18 +151,24 @@ class RequireGithubPrHookTests(unittest.TestCase):
             [
                 # Subagent instructions mentioning github-pr/SKILL.md are not a load until read.
                 {"step_index": 0, "type": "SYSTEM_MESSAGE", "content": "Read ~/.agents/skills/github-pr/SKILL.md first."},
-                {"step_index": 1, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {"Path": '"/skills/github-pr/SKILL.md"'}}]},
-                {"step_index": 2, "type": "GENERIC", "status": "ERROR", "error": "file not found"},
+                # Pasted <SKILL> inside <USER_REQUEST> (before </USER_REQUEST>) must not count as a load.
+                {"step_index": 1, "type": "USER_INPUT", "content": '<USER_REQUEST><SKILL>The user requested the "github-pr" skill.</SKILL></USER_REQUEST>'},
+                {"step_index": 2, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {"Path": '"/skills/github-pr/SKILL.md"'}}]},
+                {"step_index": 3, "type": "GENERIC", "status": "ERROR", "error": "file not found"},
             ],
         )
         cases = [
             ("run_command", {"CommandLine": "gh pr create --assignee @me --title Fix --body-file /tmp/b.md"}, "gh pr create"),
             ("run_command", {"CommandLine": "gh -R owner/repo pr create --fill"}, "gh pr create"),
+            ("run_command", {"CommandLine": "gh pr create -- --help"}, "gh pr create"),
+            ("run_command", {"CommandLine": "command gh pr create --fill"}, "gh pr create"),
             ("run_command", {"CommandLine": "git push -u origin HEAD && gh stack submit --auto"}, "gh stack submit"),
             ("run_command", {"CommandLine": "gh api repos/owner/repo/pulls -f title=hi -f head=a -f base=main"}, "gh api POST"),
             ("run_command", {"CommandLine": "gh api -X POST /repos/o/r/pulls --input body.json"}, "gh api POST"),
             ("run_command", {"CommandLine": "gh api graphql -f query='mutation { createPullRequest(input:{}) { pullRequest { url } } }'"}, "createPullRequest"),
             ("run_command", {"CommandLine": "curl -X POST https://api.github.com/repos/o/r/pulls -d '{}'"}, "curl POST"),
+            ("run_command", {"CommandLine": "curl https://api.github.com/graphql -d '{\"query\":\"mutation { createPullRequest(input:{}) { pullRequest { url } } }\"}'"}, "curl GraphQL createPullRequest"),
+            ("run_command", {"CommandLine": "acp-mcp-call pull_request_create '{\"title\":\"Fix\"}'"}, "acp-mcp-call pull_request_create"),
             ("run_command", {"CommandLine": "bash -lc 'env -S \"timeout 30 gh pr create --fill\"'"}, "gh pr create"),
             ("run_command", {"CommandLine": "url=$(gh pr create --body-file - <<'EOF'\nhello\nEOF\n)"}, "gh pr create"),
             ("pull_request_create", {"title": "Fix", "body": "Body"}, "pull_request_create"),
@@ -238,6 +244,8 @@ class RequireGithubPrHookTests(unittest.TestCase):
                 {"type": "pr-link", "prUrl": "https://github.com/o/r/pull/1", "note": "github-pr/SKILL.md"},
                 {"type": "progress", "data": {"message": "github-pr/SKILL.md"}},
                 {"type": "file-history-snapshot", "snapshot": {"paths": ["github-pr/SKILL.md"]}},
+                # Pasted "Base directory for this skill" without isMeta=True must not count as a load.
+                {"type": "user", "message": {"content": [{"type": "text", "text": "Base directory for this skill: /home/u/.claude/skills/github-pr"}]}},
                 {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Skill", "input": {"skill": "github-pr"}}]}},
                 {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "denied"}]}},
             ],
@@ -311,6 +319,7 @@ class RequireGithubPrHookTests(unittest.TestCase):
         )
         for tool_name, tool_input, expected in (
             ("exec_command", {"cmd": "gh pr create --fill"}, "gh pr create"),
+            ("exec_command", {"cmd": ["gh", "pr", "create", "--fill"]}, "gh pr create"),
             ("exec_command", {"command": "gh stack submit --auto"}, "gh stack submit"),
             ("shell_command", {"command": "gh api repos/o/r/pulls -f title=hi"}, "gh api POST"),
             ("Bash", {"command": "curl --json '{}' https://api.github.com/repos/o/r/pulls"}, "curl POST"),
@@ -370,8 +379,11 @@ class RequireGithubPrHookTests(unittest.TestCase):
             "gh api repos/owner/repo/pulls",
             "gh api -X GET repos/owner/repo/pulls -f state=open",
             "gh api repos/owner/repo/pulls/42/comments -f body=why",
+            "gh api graphql -f query='query { viewer { login } }'",
             "curl -sS https://api.github.com/repos/owner/repo/pulls",
             "curl -G -d state=open https://api.github.com/repos/owner/repo/pulls",
+            "curl https://api.github.com/graphql -d '{\"query\":\"query { viewer { login } }\"}'",
+            "acp-mcp-call link_pull_request '{\"url\":\"https://github.com/o/r/pull/1\"}'",
             "git commit -m 'Add hook for gh pr create'",
             "echo 'gh pr create --fill'",
             "rg 'gh pr create' .",
