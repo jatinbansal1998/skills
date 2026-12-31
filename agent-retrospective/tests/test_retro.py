@@ -1,42 +1,67 @@
-"""Collector output regressions from the first retrospective."""
+"""CLI integration tests for agent-retrospective/scripts/retro.py."""
 
-import contextlib
+from __future__ import annotations
+
 import importlib.util
-import io
 import json
-from pathlib import Path
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "retro.py"
 spec = importlib.util.spec_from_file_location("retro", SCRIPT)
+assert spec is not None and spec.loader is not None
 retro = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = retro
 spec.loader.exec_module(retro)
 
 
-class InventoryTests(unittest.TestCase):
+class RetroCLITestCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(self.enterContext(__import__("tempfile").TemporaryDirectory()))
-        self.claude = self.tmp / "claude"
-        self.codex = self.tmp / "codex"
-        self.grok = self.tmp / "grok"
-        for folder in (self.claude, self.codex, self.grok):
-            folder.mkdir()
-        self.enterContext(
-            patch.dict(
-                retro.ROOTS,
-                {"Claude Code": self.claude, "Codex": self.codex, "Grok": self.grok},
-                clear=True,
-            )
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.claude = self.tmp / ".claude" / "projects"
+        self.codex = self.tmp / ".codex" / "sessions"
+        self.grok = self.tmp / ".grok" / "sessions"
+        self.ag = self.tmp / ".gemini" / "antigravity" / "brain"
+        for folder in (self.claude, self.codex, self.grok, self.ag):
+            folder.mkdir(parents=True)
+
+    def run_cli_raw(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": str(self.tmp),
+            "USERPROFILE": str(self.tmp),
+        }
+        return subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), *args],
+            env=env,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
         )
 
-    def write_codex_session(self, name: str, start: datetime, *, extra_turns: list[tuple[datetime, str, str]] | None = None) -> Path:
+    def run_cli(self, *args: str, cwd: Path | None = None) -> str:
+        proc = self.run_cli_raw(*args, cwd=cwd)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        return proc.stdout
+
+
+class InventoryTests(RetroCLITestCase):
+    def write_codex_session(
+        self,
+        name: str,
+        start: datetime,
+        *,
+        cwd: str = "/repo/app",
+        extra_turns: list[tuple[datetime, str, str]] | None = None,
+    ) -> Path:
         ts = start.isoformat().replace("+00:00", "Z")
         records: list[dict] = [
-            {"type": "session_meta", "timestamp": ts, "payload": {"cwd": "/repo/app"}},
+            {"type": "session_meta", "timestamp": ts, "payload": {"cwd": cwd}},
             {"type": "response_item", "timestamp": ts, "payload": {"type": "message", "role": "user", "content": "# AGENTS.md instructions\nInjected rules"}},
             {"type": "response_item", "timestamp": ts, "payload": {"type": "message", "role": "user", "content": "<skill>Injected skill</skill>"}},
             {"type": "response_item", "timestamp": ts, "payload": {"type": "message", "role": "user", "content": "<environment_context>Injected environment</environment_context>"}},
@@ -53,18 +78,15 @@ class InventoryTests(unittest.TestCase):
         path.write_text("\n".join(json.dumps(r) for r in records))
         return path
 
-    def run_cli(self, *args: str) -> str:
-        output = io.StringIO()
-        with patch.object(sys, "argv", [str(SCRIPT), *args]), contextlib.redirect_stdout(output):
-            retro.main()
-        return output.getvalue()
-
     def test_inventory_reads_real_claude_codex_and_grok_logs_without_injected_or_blob_noise(self) -> None:
         now = datetime.now(timezone.utc)
         now_s = now.isoformat().replace("+00:00", "Z")
         compact = lambda obj: json.dumps(obj, separators=(",", ":"))
 
         self.write_codex_session("codex-1.jsonl", now - timedelta(minutes=10))
+        # Helper session filtered by /tmp/t3code-* cwd must not appear in inventory.
+        self.write_codex_session("t3-helper.jsonl", now - timedelta(minutes=9), cwd="/tmp/t3code-helper-123")
+
         claude_lines = [
             {"type": "api-request-blob", "timestamp": now_s, "message": {"content": "blob noise"}},
             {"parentUuid": "p", "attachment": {"type": "prompt_snapshot", "body": "x" * 1000}, "type": "attachment"},
@@ -78,14 +100,19 @@ class InventoryTests(unittest.TestCase):
         claude_path = self.claude / "claude-1.jsonl"
         claude_path.write_text("\n".join(compact(line) for line in claude_lines))
 
-        # Helper session must be filtered out of inventory
-        helper_path = self.claude / "helper.jsonl"
-        helper_path.write_text(compact({
+        # SDK-originated Claude turn is also kept.
+        (self.claude / "claude-sdk.jsonl").write_text(compact({
+            "type": "user", "turnOrigin": "sdk", "timestamp": now_s, "cwd": "/repo/sdk",
+            "message": {"role": "user", "content": "Run weekly SDK audit"},
+        }))
+
+        # Helper session filtered by prompt prefix must be excluded.
+        (self.claude / "helper.jsonl").write_text(compact({
             "type": "user", "turnOrigin": "human", "timestamp": now_s,
             "message": {"role": "user", "content": "You generate concise git branch names"},
         }))
 
-        # Grok: chat_history.jsonl takes precedence over prompt_history.jsonl
+        # Grok: chat_history.jsonl takes precedence over prompt_history.jsonl.
         (self.grok / "chat_history.jsonl").write_text("\n".join(json.dumps(r) for r in [
             {"type": "user", "timestamp": now_s, "message": "Summarize market breadth"},
             {"type": "assistant", "timestamp": now_s, "content": "Breadth improved."},
@@ -93,14 +120,16 @@ class InventoryTests(unittest.TestCase):
         (self.grok / "prompt_history.jsonl").write_text(json.dumps({"timestamp": now_s, "prompt": "Should be skipped"}))
 
         output = self.run_cli()
-        self.assertIn("sessions: 3 | shown: 3", output)
+        self.assertIn("sessions: 4 | shown: 4", output)
         self.assertIn("[Codex] Fix missing broker health checks", output)
         self.assertIn("[Claude Code] Investigate order retries", output)
+        self.assertIn("[Claude Code] Run weekly SDK audit", output)
         self.assertIn("[Grok] Summarize market breadth", output)
         self.assertNotIn("Injected", output)
         self.assertNotIn("Detailed final reply", output)
         self.assertNotIn("Should be skipped", output)
         self.assertNotIn("concise git branch names", output)
+        self.assertNotIn("t3-helper.jsonl", output)
 
         shown_claude = self.run_cli("--show", str(claude_path))
         self.assertIn("=== Claude Title [Claude Code]", shown_claude)
@@ -134,17 +163,20 @@ class InventoryTests(unittest.TestCase):
         self.assertIn("Injected rules", output)
         self.assertIn("Detailed final reply", output)
 
+    def test_cli_rejects_non_positive_limit_and_empty_show(self) -> None:
+        bad_limit = self.run_cli_raw("--limit", "0")
+        self.assertNotEqual(bad_limit.returncode, 0)
+        self.assertIn("--limit must be positive", bad_limit.stderr)
 
-class ToolCallTests(unittest.TestCase):
-    """--tools reads Bash calls from Claude Code and exec calls from Codex."""
+        empty_file = self.codex / "empty.jsonl"
+        empty_file.write_text("")
+        empty_show = self.run_cli_raw("--show", str(empty_file))
+        self.assertNotEqual(empty_show.returncode, 0)
+        self.assertIn("No readable turns in the selected window", empty_show.stderr)
 
-    def setUp(self) -> None:
-        self.tmp = Path(self.enterContext(__import__("tempfile").TemporaryDirectory()))
-        self.claude = self.tmp / "claude"
-        self.codex = self.tmp / "codex"
-        self.claude.mkdir()
-        self.codex.mkdir()
-        self.enterContext(patch.dict(retro.ROOTS, {"Claude Code": self.claude, "Codex": self.codex}, clear=True))
+
+class ToolCallTests(RetroCLITestCase):
+    """--tools reads Bash calls from Claude Code, exec calls from Codex, and shell history."""
 
     def write_claude(self, *calls: tuple[str, str, bool]) -> None:
         lines = []
@@ -155,27 +187,30 @@ class ToolCallTests(unittest.TestCase):
                 {"type": "tool_result", "tool_use_id": f"t{number}", "content": output, "is_error": failed}]}})
         (self.claude / "session.jsonl").write_text("\n".join(json.dumps(line) for line in lines))
 
-    def run_tools(self) -> str:
-        output = io.StringIO()
-        with patch.object(sys, "argv", [str(SCRIPT), "--tools"]), patch.object(
-            retro, "history_heads", return_value={}
-        ), contextlib.redirect_stdout(output):
-            retro.main()
-        return output.getvalue()
-
-    def test_missing_commands_are_named_and_scaffolding_skipped(self) -> None:
+    def test_missing_commands_scaffolding_and_shell_history_are_summarised(self) -> None:
         self.write_claude(
             ("cd ~/repo && export X=1; tmux ls", "(eval):1: command not found: tmux", True),
             ("cd ~/repo && git status", "On branch main", False),
         )
-        output = self.run_tools()
+        (self.tmp / ".zsh_history").write_text(
+            ": 1700000000:0;cd ~/repo && git status\n"
+            ": 1700000001:0;git status\n"
+            ": 1700000002:0;rg TODO\n"
+        )
+        nu_history = self.tmp / ".config" / "nushell" / "history.txt"
+        nu_history.parent.mkdir(parents=True)
+        nu_history.write_text("cargo test\ncargo test\n")
+
+        output = self.run_cli("--tools")
         self.assertIn("Missing commands: tmux 1", output)
         self.assertIn("tmux 1", output.split("Top commands: ")[1].splitlines()[0])
         self.assertNotIn("cd 2", output)
+        self.assertIn("== zsh history (whole file): git status 2, rg 1", output)
+        self.assertIn("== nu history (whole file): cargo test 2", output)
 
     def test_refused_calls_are_not_counted_as_failures(self) -> None:
         self.write_claude(("rm -rf build", "The user doesn't want to take this action right now.", True))
-        output = self.run_tools()
+        output = self.run_cli("--tools")
         self.assertIn("denied by user 1", output)
         self.assertNotIn("other error", output)
 
@@ -193,16 +228,22 @@ class ToolCallTests(unittest.TestCase):
                  result("a", "zsh:1: command not found: python"),
                  result("b", '{"exit_code":2} make: *** No rule to make target')]
         (self.codex / "rollout.jsonl").write_text("\n".join(json.dumps(line) for line in lines))
-        output = self.run_tools()
+        output = self.run_cli("--tools")
         self.assertIn("== Codex: 2 calls, 2 with an error", output)
         self.assertIn("Missing commands: python 1", output)
         self.assertIn("make | other error | make build", output)
 
-    def test_secret_values_are_redacted(self) -> None:
-        self.write_claude(*[("API_TOKEN=hunter2value curl https://x", "curl: (6) not resolved: No such file or directory", True)] * 5)
-        output = self.run_tools()
+    def test_secret_values_and_repeated_commands_are_redacted(self) -> None:
+        long_blob = "AbCdEfGhIjKlMnOpQrStUvWxYz0123"
+        cmd = f"API_TOKEN=hunter2value curl https://x/{long_blob}"
+        self.write_claude(*[(cmd, "curl: (6) not resolved: No such file or directory", True)] * 5)
+        output = self.run_cli("--tools")
         self.assertIn("API_TOKEN=<redacted>", output)
+        self.assertIn("<long>", output)
+        self.assertIn("Repeated commands:", output)
+        self.assertIn("5x API_TOKEN=<redacted>", output)
         self.assertNotIn("hunter2value", output)
+        self.assertNotIn(long_blob, output)
 
     def test_short_secrets_in_headers_json_and_quotes_are_redacted(self) -> None:
         for line in ['curl -H "Authorization: Bearer s3cret" x', '{"api_key": "s3cret"}',
@@ -219,7 +260,7 @@ class ToolCallTests(unittest.TestCase):
                 {"type": "tool_result", "tool_use_id": "old", "content": "command not found: vim", "is_error": True}]}},
         ]
         (self.claude / "session.jsonl").write_text("\n".join(json.dumps(line) for line in lines))
-        self.assertIn("shell tool calls: 0", self.run_tools())
+        self.assertIn("shell tool calls: 0", self.run_cli("--tools"))
 
     def test_api_request_blob_is_not_double_counted(self) -> None:
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -238,27 +279,20 @@ class ToolCallTests(unittest.TestCase):
              "timestamp": now},
         ]
         (self.claude / "compact.jsonl").write_text("\n".join(compact(line) for line in lines))
-        output = self.run_tools()
+        output = self.run_cli("--tools")
         self.assertIn("== Claude Code: 1 calls, 0 with an error", output)
 
 
-class SkillUseTests(unittest.TestCase):
+class SkillUseTests(RetroCLITestCase):
     """--skills counts sessions that loaded a skill or read its files, not ones that only saw its path."""
 
     def setUp(self) -> None:
-        self.tmp = Path(self.enterContext(__import__("tempfile").TemporaryDirectory()))
-        self.claude = self.tmp / "claude"
-        self.codex = self.tmp / "codex"
-        skills = self.tmp / ".agents" / "skills"
+        super().setUp()
+        self.skills = self.tmp / ".agents" / "skills"
         for path in ("github-pr/SKILL.md", "github-pr/references/stacks.md", "github-pr/references/screenshots.md",
-                     "doc-style/SKILL.md"):
-            (skills / path).parent.mkdir(parents=True, exist_ok=True)
-            (skills / path).write_text("x")
-        self.skills = skills
-        self.claude.mkdir()
-        self.codex.mkdir()
-        self.enterContext(patch.dict(retro.ROOTS, {"Claude Code": self.claude, "Codex": self.codex}, clear=True))
-        self.enterContext(patch.object(retro, "SKILL_ROOTS", (skills,)))
+                     "doc-style/SKILL.md", "unslop/SKILL.md"):
+            (self.skills / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.skills / path).write_text("x")
 
     def write(self, path: Path, *records: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -267,20 +301,17 @@ class SkillUseTests(unittest.TestCase):
     def tool_use(self, name: str, tool_input: dict) -> dict:
         return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t", "name": name, "input": tool_input}]}}
 
-    def run_skills(self) -> str:
-        output = io.StringIO()
-        with patch.object(sys, "argv", [str(SCRIPT), "--skills"]), contextlib.redirect_stdout(output):
-            retro.main()
-        return output.getvalue()
-
-    def test_loads_and_read_paths_count_but_listed_paths_do_not(self) -> None:
+    def test_loads_slash_commands_and_read_paths_count_but_listed_paths_do_not(self) -> None:
         listing = f"{self.skills}/doc-style/SKILL.md\n{self.skills}/github-pr/references/screenshots.md"
-        self.write(self.claude / "s.jsonl",
-                   self.tool_use("Skill", {"skill": "github-pr"}),
-                   self.tool_use("Read", {"file_path": f"{self.skills}/github-pr/references/stacks.md"}),
-                   {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": listing}]}})
-        output = self.run_skills()
-        self.assertIn("Loaded: github-pr 1\n", output)
+        self.write(
+            self.claude / "s.jsonl",
+            self.tool_use("Skill", {"skill": "github-pr"}),
+            self.tool_use("Read", {"file_path": f"{self.skills}/github-pr/references/stacks.md"}),
+            {"type": "user", "message": {"content": [{"type": "text", "text": "<command-name>/unslop</command-name>"}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": listing}]}},
+        )
+        output = self.run_cli("--skills")
+        self.assertIn("Loaded: github-pr 1, unslop 1\n", output)
         self.assertIn("Installed, never loaded: doc-style", output)
         self.assertIn("github-pr: read references/stacks.md 1 | never read: references/screenshots.md", output)
 
@@ -294,15 +325,15 @@ class SkillUseTests(unittest.TestCase):
                    message("user", "<skill>\n<name>github-pr</name>\n<path>~/.agents/skills/github-pr/SKILL.md</path>"),
                    {"type": "response_item", "payload": {"type": "custom_tool_call", "call_id": "a",
                                                          "input": 'exec({cmd:"cat ~/.agents/skills/github-pr/references/stacks.md"})'}})
-        output = self.run_skills()
+        output = self.run_cli("--skills")
         self.assertIn("Loaded: github-pr 1\n", output)
-        self.assertIn("Installed, never loaded: doc-style", output)
+        self.assertIn("Installed, never loaded: doc-style, unslop", output)
         self.assertIn("read references/stacks.md 1", output)
 
     def test_a_subagent_transcript_counts_with_its_parent_session(self) -> None:
         self.write(self.claude / "p" / "abc.jsonl", self.tool_use("Skill", {"skill": "github-pr"}))
         self.write(self.claude / "p" / "abc" / "subagents" / "agent-1.jsonl", self.tool_use("Skill", {"skill": "github-pr"}))
-        output = self.run_skills()
+        output = self.run_cli("--skills")
         self.assertIn("sessions read: 1", output)
         self.assertIn("Loaded: github-pr 1\n", output)
 
@@ -314,46 +345,27 @@ class SkillUseTests(unittest.TestCase):
             {"type": "tool_use", "id": "r1", "name": "Skill", "input": {"skill": "github-pr"}}]},
             "type": "assistant"}
         (self.claude / "blob.jsonl").write_text("\n".join([compact(blob), compact(real)]))
-        output = self.run_skills()
+        output = self.run_cli("--skills")
         self.assertIn("Loaded: github-pr 1\n", output)
-        self.assertIn("Installed, never loaded: doc-style", output)
+        self.assertIn("Installed, never loaded: doc-style, unslop", output)
 
 
-class AntigravityTests(unittest.TestCase):
+class AntigravityTests(RetroCLITestCase):
     """Antigravity transcripts work across inventory, --show, --tools, and --skills."""
 
     def setUp(self) -> None:
-        self.tmp = Path(self.enterContext(__import__("tempfile").TemporaryDirectory()))
-        self.ag = self.tmp / "ag"
-        self.claude = self.tmp / "claude"
-        self.codex = self.tmp / "codex"
+        super().setUp()
         self.gemini_skills = self.tmp / ".gemini" / "config" / "skills"
         for rel in ("github-pr/SKILL.md", "github-pr/references/stacks.md", "doc-style/SKILL.md"):
             p = self.gemini_skills / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text("x")
-        for d in (self.ag, self.claude, self.codex):
-            d.mkdir(parents=True)
-        self.enterContext(patch.dict(retro.ROOTS, {
-            "Claude Code": self.claude,
-            "Codex": self.codex,
-            "Antigravity": self.ag,
-        }, clear=True))
-        self.enterContext(patch.object(retro, "SKILL_ROOTS", (self.gemini_skills,)))
 
     def write_transcript(self, conv_id: str, records: list[dict], filename: str = "transcript_full.jsonl") -> Path:
         path = self.ag / conv_id / ".system_generated" / "logs" / filename
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join(json.dumps(r) for r in records))
         return path
-
-    def run_cli(self, *args: str) -> str:
-        output = io.StringIO()
-        with patch.object(sys, "argv", [str(SCRIPT), *args]), patch.object(
-            retro, "history_heads", return_value={}
-        ), contextlib.redirect_stdout(output):
-            retro.main()
-        return output.getvalue()
 
     def test_inventory_prefers_full_transcript_and_unwraps_user_request(self) -> None:
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -477,17 +489,11 @@ class AntigravityTests(unittest.TestCase):
         self.assertIn("github-pr 1", out)
         self.assertIn("github-pr: read references/stacks.md 1", out)
 
-        rel_cwd = parent_path.parent
-        orig_cwd = Path.cwd()
-        try:
-            __import__("os").chdir(rel_cwd)
-            shown = self.run_cli("--show", "transcript_full.jsonl")
-        finally:
-            __import__("os").chdir(orig_cwd)
+        shown = self.run_cli("--show", "transcript_full.jsonl", cwd=parent_path.parent)
         self.assertIn("[Antigravity]", shown)
         self.assertIn("you: follow up", shown)
 
-    def test_scandir_ignores_steps_and_scratch_subtrees(self) -> None:
+    def test_scandir_ignores_steps_scratch_and_user_uploaded_subtrees(self) -> None:
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         self.write_transcript("conv-real", [
             {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": now,
@@ -496,7 +502,11 @@ class AntigravityTests(unittest.TestCase):
              "tool_calls": [{"name": "read_file", "args": {"Path": "a"}}]},
             {"step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": now, "content": "real reply"},
         ])
-        for decoy_rel in ("conv-real/.system_generated/steps/1/transcript_full.jsonl", "conv-real/scratch/transcript_full.jsonl"):
+        for decoy_rel in (
+            "conv-real/.system_generated/steps/1/transcript_full.jsonl",
+            "conv-real/scratch/transcript_full.jsonl",
+            "conv-real/.user_uploaded/transcript_full.jsonl",
+        ):
             decoy = self.ag / decoy_rel
             decoy.parent.mkdir(parents=True, exist_ok=True)
             decoy.write_text(json.dumps({
