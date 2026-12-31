@@ -8,7 +8,7 @@ import mmap
 import os
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 # A skill the user typed as /<skill> has no Skill tool call, only this meta message;
 # built-in skills typed this way lack it and are missed.
@@ -36,7 +36,7 @@ FRONTMATTER_NAME = re.compile(
     re.M,
 )
 SLASH_SKILL = re.compile(r'the\s+(?:"([^"]+)"|\(([^)]+)\))\s+skill')
-SLASH_PATH = re.compile(r"The path to the skill file is:\s*\n\s*(\S+)")
+SLASH_PATH = re.compile(r"The path to the skill file is:\s*\n\s*(.+?)(?:\n|</SKILL>|$)")
 SUBAGENT_ID = re.compile(r'"conversationId"\s*:\s*"([^"]+)"')
 STEP_INDEX_RE = re.compile(rb'"step_index"\s*:\s*(\d+)')
 CLAUDE_REQUIRED = (b'"Skill"', b"Base directory for this skill: ")
@@ -168,12 +168,16 @@ def loaded_skills(log: Path) -> list[str]:
                 elif block.get("type") == "tool_result" and not block.get("is_error"):
                     name = calls.get(block.get("tool_use_id"))
                 elif block.get("type") == "text" and record.get("isMeta") and block.get("text", "").startswith(LOADED):
-                    name = Path(block["text"][len(LOADED):].split("\n", 1)[0].strip()).name
+                    name = _normalize_skill_path(block["text"][len(LOADED):].split("\n", 1)[0]).name
                 _record_skill(names, name)
     return names
 
 
-def _is_antigravity_skill_file(path: Path) -> bool:
+def _normalize_skill_path(raw: str) -> PurePosixPath:
+    return PurePosixPath(raw.strip().replace("\\", "/"))
+
+
+def _is_antigravity_skill_file(path: PurePosixPath) -> bool:
     if path.name != "SKILL.md":
         return False
     parts = path.parts
@@ -306,8 +310,8 @@ def antigravity_loaded_skills(log: Path) -> list[str]:
                     else:
                         path_match = SLASH_PATH.search(block)
                         if path_match:
-                            skill_path = Path(path_match.group(1))
-                            if skill_path.name == "SKILL.md":
+                            skill_path = _normalize_skill_path(path_match.group(1))
+                            if skill_path.name == "SKILL.md" and skill_path.parent.name:
                                 _record_skill(names, skill_path.parent.name)
             elif rtype == "PLANNER_RESPONSE":
                 step_index = record.get("step_index")
@@ -323,7 +327,7 @@ def antigravity_loaded_skills(log: Path) -> list[str]:
                     if tool_name in ("read_file", "view_file") and result.get("status") == "DONE":
                         raw_path = _decode_arg(args.get("Path") or args.get("AbsolutePath") or "")
                         if raw_path:
-                            skill_path = Path(raw_path)
+                            skill_path = _normalize_skill_path(raw_path)
                             if _is_antigravity_skill_file(skill_path):
                                 frontmatter = FRONTMATTER_NAME.search(result_text)
                                 _record_skill(names, frontmatter.group(1) if frontmatter else skill_path.parent.name)
