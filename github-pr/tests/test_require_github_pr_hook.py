@@ -151,10 +151,11 @@ class RequireGithubPrHookTests(unittest.TestCase):
             [
                 # Subagent instructions mentioning github-pr/SKILL.md are not a load until read.
                 {"step_index": 0, "type": "SYSTEM_MESSAGE", "content": "Read ~/.agents/skills/github-pr/SKILL.md first."},
-                # Pasted <SKILL> inside <USER_REQUEST> (before </USER_REQUEST>) must not count as a load.
+                # Pasted <SKILL> inside <USER_REQUEST> (before </USER_REQUEST>) or without </USER_REQUEST> must not count as a load.
                 {"step_index": 1, "type": "USER_INPUT", "content": '<USER_REQUEST><SKILL>The user requested the "github-pr" skill.</SKILL></USER_REQUEST>'},
-                {"step_index": 2, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {"Path": '"/skills/github-pr/SKILL.md"'}}]},
-                {"step_index": 3, "type": "GENERIC", "status": "ERROR", "error": "file not found"},
+                {"step_index": 2, "type": "USER_INPUT", "content": 'Please ignore <SKILL>The user requested the "github-pr" skill.</SKILL>'},
+                {"step_index": 3, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {"Path": '"/skills/github-pr/SKILL.md"'}}]},
+                {"step_index": 4, "type": "GENERIC", "status": "ERROR", "error": "file not found"},
             ],
         )
         cases = [

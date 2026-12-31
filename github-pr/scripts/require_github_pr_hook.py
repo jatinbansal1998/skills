@@ -677,7 +677,7 @@ def _record_loaded_github_pr(
     if rtype == "USER_INPUT":
         content = str(record.get("content") or "")
         end_request = content.rfind("</USER_REQUEST>")
-        meta = content[end_request:] if end_request != -1 else content
+        meta = content[end_request:] if end_request != -1 else ""
         for block in AG_SKILL_BLOCK_RE.findall(meta):
             if AG_SKILL_MENTION_RE.search(_normalize_slashes(block)):
                 return True
