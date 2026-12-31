@@ -90,6 +90,7 @@ class TriageIntegrationTests(unittest.TestCase):
         write_file(self.repo / "src/app.py", "def main():\n    return 1\n")
         write_file(self.repo / "src/ws.py", "def keep():\n    return 42\n")
         write_file(self.repo / "src/move_me.py", moved_block + stationary)
+        write_file(self.repo / "src/café_move.py", moved_block + stationary)
         write_file(self.repo / "src/small_move.py", small_move + stationary)
         write_file(self.repo / "src/partial_move.py", moved_block + stationary)
         write_file(self.repo / "src/rename_only.py", "VALUE = 1\n")
@@ -130,6 +131,7 @@ class TriageIntegrationTests(unittest.TestCase):
         write_file(self.repo / "tests/fixtures/sample.json", '{"ok": true}\n')
         write_file(self.repo / "src/ws.py", "def keep():\n\n        return 42\n")
         write_file(self.repo / "src/move_me.py", stationary + moved_block)
+        write_file(self.repo / "src/café_move.py", stationary + moved_block)
         run_git(self.repo, "mv", "src/rename_only.py", "src/renamed_only.py")
         run_git(self.repo, "mv", "src/rename_edit.py", "src/renamed_edit.py")
         write_file(self.repo / "src/renamed_edit.py", "A = 1\nB = 2\nC = 3\nD = 4\nE = 6\n")
@@ -141,6 +143,8 @@ class TriageIntegrationTests(unittest.TestCase):
         write_file(self.repo / "assets/blob.bin", b"\x00\x01\x02\xffbinary\x00data")
         head = commit_all(self.repo, "changes")
 
+        # Verify moved detection still works when git has diff.noprefix=true and for non-ASCII filenames
+        run_git(self.repo, "config", "diff.noprefix", "true")
         proc = self.run_triage(base, head)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         rows = self.parse_rows(proc.stdout)
@@ -168,6 +172,8 @@ class TriageIntegrationTests(unittest.TestCase):
         self.assertEqual(rows["tests/fixtures/sample.json"][0], "test-data")
         self.assertEqual(rows["src/move_me.py"][0], "moved")
         self.assertGreaterEqual(int(rows["src/move_me.py"][4]), 20)
+        self.assertEqual(rows["src/café_move.py"][0], "moved")
+        self.assertGreaterEqual(int(rows["src/café_move.py"][4]), 20)
         self.assertGreaterEqual(int(rows["src/small_move.py"][4]), 6)
         self.assertGreater(int(rows["src/partial_move.py"][4]), 0)
         self.assertEqual(rows["src/ws.py"][0], "whitespace-only")
@@ -182,7 +188,7 @@ class TriageIntegrationTests(unittest.TestCase):
         self.assertLess(ordered_kinds.index("docs"), ordered_kinds.index("generated"))
 
         # Verify exact kind and bucket summary totals match the parsed rows
-        self.assertEqual(len(rows), 23)
+        self.assertEqual(len(rows), 24)
         by_kind: dict[str, tuple[int, int]] = {}
         for kind, _status, added, removed, _moved in rows.values():
             churn = 0 if added == "bin" else int(added) + int(removed)
