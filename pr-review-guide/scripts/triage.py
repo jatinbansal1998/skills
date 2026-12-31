@@ -180,6 +180,7 @@ def read_changes(base: str, head: str) -> dict[str, FileChange]:
 def count_moved(base: str, head: str, changes: dict[str, FileChange]) -> None:
     """Git colours lines cut from one place and pasted in another, across files too."""
     diff = git("-c", "color.diff.oldMoved=blink", "-c", "color.diff.newMoved=blink",
+               "-c", "core.quotepath=false", "-c", "diff.noprefix=false",
                "diff", "-M", "-C", "-U0", "--color=always", "--color-moved=blocks",
                "--color-moved-ws=allow-indentation-change", base, head).stdout
     current: FileChange | None = None

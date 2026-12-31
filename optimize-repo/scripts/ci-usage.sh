@@ -14,13 +14,16 @@ RUNS=$(wc -l < "$OUT/runs" | tr -d ' ')
 [ "$RUNS" -gt 0 ] || { echo "no workflow runs in $REPO since $SINCE" >&2; exit 1; }
 
 # A job that never got a runner (skipped, or cancelled in the queue) costs nothing.
-jq -r .id "$OUT/runs" | xargs -P 8 -I{} \
-  gh api --paginate "repos/$REPO/actions/runs/{}/jobs?filter=all&per_page=100" --jq '
-    .jobs[] | select((.runner_name // "") != "" and .completed_at != null)
-    | {run: .run_id, attempt: .run_attempt, wf: .workflow_name, job: .name, label: (.labels | join("+")),
-       end: .conclusion, start: .started_at,
-       sec: ((.completed_at | fromdate) - (.started_at | fromdate)),
-       queue: ([(.started_at | fromdate) - (.created_at | fromdate), 0] | max)}' > "$OUT/raw"
+mkdir -p "$OUT/jobs"
+JOB_JQ='.jobs[] | select((.runner_name // "") != "" and .completed_at != null)
+  | {run: .run_id, attempt: .run_attempt, wf: .workflow_name, job: .name, label: (.labels | join("+")),
+     end: .conclusion, start: .started_at,
+     sec: ((.completed_at | fromdate) - (.started_at | fromdate)),
+     queue: ([(.started_at | fromdate) - (.created_at | fromdate), 0] | max)}'
+jq -r .id "$OUT/runs" | xargs -P 8 -I{} bash -c \
+  'set -euo pipefail; gh api --paginate "repos/$1/actions/runs/$2/jobs?filter=all&per_page=100" --jq "$4" > "$3/$2.jsonl"' \
+  _ "$REPO" {} "$OUT/jobs" "$JOB_JQ"
+find "$OUT/jobs" -name '*.jsonl' -exec cat {} + > "$OUT/raw"
 
 # Re-running failed jobs lists the finished ones again, hence unique_by.
 jq -s --slurpfile runs "$OUT/runs" '

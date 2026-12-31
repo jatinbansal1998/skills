@@ -204,6 +204,7 @@ class AntigravitySkillsUsedTests(unittest.TestCase):
             "/enforce-rules",
             skill_meta=(
                 "<SKILL>The path to the skill file is:\n/home/u/.gemini/config/skills/enforce-rules/SKILL.md</SKILL>"
+                "<SKILL>The path to the skill file is:\nC:\\Users\\My Name\\.gemini\\config\\skills\\win-slash\\SKILL.md</SKILL>"
                 "<SKILL>The path to the skill file is:\n/home/u/.gemini/config/skills/not-a-skill/README.md</SKILL>"
             ),
         )
@@ -217,28 +218,34 @@ class AntigravitySkillsUsedTests(unittest.TestCase):
                 "/app/builtin/skills/antigravity_guide/SKILL.md",
                 content="Showing lines 1-10 of 10\n---\nname: antigravity-guide\ndescription: Guide\n---",
             ),
+            # Windows-formatted skill path must still be recognized on POSIX hosts
+            *ag_read(
+                6,
+                r"C:\Users\My Name\.gemini\config\skills\win-read\SKILL.md",
+                content="Showing lines 1-5 of 5\n---\nname: win-read\n---",
+            ),
             # Failed read must be ignored
-            *ag_read(6, "/home/u/.gemini/config/skills/missing/SKILL.md", error="file does not exist"),
+            *ag_read(8, "/home/u/.gemini/config/skills/missing/SKILL.md", error="file does not exist"),
             # Editing a skill repository's own SKILL.md, plugin-shaped repo paths, or non-SKILL.md files under
             # a valid skill root must not count as loading a skill
-            *ag_read(8, "/home/u/code/skills/doc-style/SKILL.md",
+            *ag_read(10, "/home/u/code/skills/doc-style/SKILL.md",
                      content="Showing lines 1-5 of 5\n---\nname: doc-style\n---"),
-            *ag_read(10, "/home/u/code/agent-skills/nextdns/SKILL.md"),
-            *ag_read(12, "/home/u/code/plugins/kit/skills/fake-plugin/SKILL.md"),
-            *ag_read(14, "/home/u/.gemini/config/skills/doc-style/references/notes.md"),
+            *ag_read(12, "/home/u/code/agent-skills/nextdns/SKILL.md"),
+            *ag_read(14, "/home/u/code/plugins/kit/skills/fake-plugin/SKILL.md"),
+            *ag_read(16, "/home/u/.gemini/config/skills/doc-style/references/notes.md"),
             # Plugin-bundled skill and legacy view_file with numbered lines
-            *ag_read(16, "/repo/.agents/plugins/kit/skills/deploy/SKILL.md"),
-            *ag_read(18, "/home/u/.gemini/config/skills/unslop/SKILL.md", tool="view_file",
+            *ag_read(18, "/repo/.agents/plugins/kit/skills/deploy/SKILL.md"),
+            *ag_read(20, "/home/u/.gemini/config/skills/unslop/SKILL.md", tool="view_file",
                      content="Showing lines 1 to 10\n1: ---\n2: name: unslop\n3: ---"),
             # github-pr itself is excluded
-            *ag_read(20, "/home/u/.gemini/config/skills/github-pr/SKILL.md",
+            *ag_read(22, "/home/u/.gemini/config/skills/github-pr/SKILL.md",
                      content="Showing lines 1-5 of 5\n---\nname: github-pr\n---"),
         ]
         write_log(log, records)
 
         self.assertEqual(
             skills_used.antigravity_loaded_skills(log),
-            ["verify-change", "code-cleanup", "enforce-rules", "antigravity-guide", "deploy", "unslop"],
+            ["verify-change", "code-cleanup", "enforce-rules", "win-slash", "antigravity-guide", "win-read", "deploy", "unslop"],
         )
 
     def test_handles_out_of_order_steps_line_separators_and_half_written_tail(self) -> None:
