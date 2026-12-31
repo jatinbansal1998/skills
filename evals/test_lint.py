@@ -266,11 +266,13 @@ class FrontmatterAndFileRulesTest(unittest.TestCase):
     def test_frontmatter_rules_flag_invalid_missing_overlong_and_manual_only_gaps(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            skills = ("no-front", "bad-yaml", "no-desc", "bad-fields", "bad-openai", "valid-manual")
+            skills = ("no-front", "bad-yaml", "empty-front", "scalar-front", "no-desc", "bad-fields", "bad-openai", "valid-manual")
             make_clean_repo(root, skills)
 
             (root / "no-front" / "SKILL.md").write_text("# no frontmatter\n")
             (root / "bad-yaml" / "SKILL.md").write_text("---\nname: [broken\n---\n")
+            (root / "empty-front" / "SKILL.md").write_text("---\n\n---\n")
+            (root / "scalar-front" / "SKILL.md").write_text("---\njust-a-string\n---\n")
             (root / "no-desc" / "SKILL.md").write_text("---\nname: no-desc\n---\n")
 
             overlong = "a" * 305
@@ -306,6 +308,8 @@ class FrontmatterAndFileRulesTest(unittest.TestCase):
                 any(lvl == "ERROR" and where == "bad-yaml/SKILL.md" and "not valid YAML" in msg for lvl, where, msg in findings),
                 findings,
             )
+            self.assertIn(("ERROR", "empty-front/SKILL.md", "frontmatter must be a YAML mapping"), findings)
+            self.assertIn(("ERROR", "scalar-front/SKILL.md", "frontmatter must be a YAML mapping"), findings)
             self.assertIn(("ERROR", "no-desc/SKILL.md", "no description"), findings)
             self.assertIn(("WARN", "no-desc/SKILL.md", "description is not a `>-` folded block"), findings)
             self.assertIn(("WARN", "no-desc/SKILL.md", "description has no `Use when` trigger clause"), findings)

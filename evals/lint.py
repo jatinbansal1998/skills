@@ -87,6 +87,8 @@ def check_frontmatter(skill: Path, text: str, known: set[str]) -> list[Finding]:
         front = yaml.safe_load(match.group(1))
     except yaml.YAMLError as err:
         return [Finding("ERROR", where, f"frontmatter is not valid YAML: {err}")]
+    if not isinstance(front, dict):
+        return [Finding("ERROR", where, "frontmatter must be a YAML mapping")]
     found: list[Finding] = []
     if front.get("name") != skill.name:
         found.append(Finding("ERROR", where, f"name {front.get('name')!r} differs from folder {skill.name!r}"))
