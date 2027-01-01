@@ -242,17 +242,10 @@ def _is_int(value: object) -> bool:
 
 
 def _sort_by_step_index(items: list[dict]) -> list[dict]:
-    return [
-        record
-        for _, record in sorted(
-            enumerate(items),
-            key=lambda pair: (
-                (0, pair[1]["step_index"], pair[0])
-                if _is_int(pair[1].get("step_index"))
-                else (1, pair[0], pair[0])
-            ),
-        )
-    ]
+    return sorted(
+        items,
+        key=lambda rec: (0, rec["step_index"]) if _is_int(rec.get("step_index")) else (1, 0),
+    )
 
 
 def _parse_needed_generics(
