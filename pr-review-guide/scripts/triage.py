@@ -128,22 +128,25 @@ def generated_header_paths(head: str, paths: list[str]) -> set[str]:
     return found
 
 
-def non_whitespace_paths(base: str, head: str) -> set[str]:
-    """Files with non-whitespace changes between base and head in one git diff call."""
-    # --name-only inspects tree OIDs and ignores -w; --numstat runs the text diff and prints 0/0 for ws-only files.
-    fields = git("diff", "-M", "-C", "-w", "--ignore-blank-lines", "--numstat", "-z", base, head, check=False).stdout.split("\0")
-    found: set[str] = set()
+def _iter_numstat_z(stdout: str):
+    """Yield (added, removed, path) from `git diff --numstat -z` output."""
+    fields = stdout.split("\0")
     i = 0
     while i < len(fields) and fields[i]:
         added, removed, path = fields[i].split("\t", 2)
-        if path == "":
+        if path == "":  # rename/copy: old and new paths follow as their own fields
             path = fields[i + 2]
             i += 3
         else:
             i += 1
-        if added != "0" or removed != "0":
-            found.add(path)
-    return found
+        yield added, removed, path
+
+
+def non_whitespace_paths(base: str, head: str) -> set[str]:
+    """Files with non-whitespace changes between base and head in one git diff call."""
+    # --name-only inspects tree OIDs and ignores -w; --numstat runs the text diff and prints 0/0 for ws-only files.
+    out = git("diff", "-M", "-C", "-w", "--ignore-blank-lines", "--numstat", "-z", base, head, check=False).stdout
+    return {path for added, removed, path in _iter_numstat_z(out) if added != "0" or removed != "0"}
 
 
 def read_changes(base: str, head: str) -> dict[str, FileChange]:
@@ -161,15 +164,7 @@ def read_changes(base: str, head: str) -> dict[str, FileChange]:
             i += 2
         changes[change.path] = change
 
-    fields = git("diff", "-M", "-C", "--numstat", "-z", base, head).stdout.split("\0")
-    i = 0
-    while i < len(fields) and fields[i]:
-        added, removed, path = fields[i].split("\t", 2)
-        if path == "":  # rename/copy: old and new paths follow as their own fields
-            path = fields[i + 2]
-            i += 3
-        else:
-            i += 1
+    for added, removed, path in _iter_numstat_z(git("diff", "-M", "-C", "--numstat", "-z", base, head).stdout):
         change = changes[path]
         change.binary = added == "-"
         change.added = 0 if change.binary else int(added)
