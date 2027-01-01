@@ -51,9 +51,6 @@ AG_SKILL_BLOCK_RE = re.compile(r"<SKILL>(.*?)</SKILL>", re.S)
 AG_SKILL_MENTION_RE = re.compile(r'(?:"(?:[^"]*:)?github-pr"|\((?:[^)]*:)?github-pr\)|github-pr/SKILL\.md)')
 CLAUDE_SKIP_TYPES = frozenset({
     "attachment",
-    "api-request",
-    "api-request-blob",
-    "api-request-shape",
     "system",
     "queue-operation",
     "last-prompt",
