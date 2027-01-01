@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import mmap
 import os
@@ -99,36 +100,34 @@ def _parse_json_dict(raw: bytes) -> dict | None:
     return record if isinstance(record, dict) else None
 
 
-def _iter_lines_mmap(path: Path, *, required: tuple[bytes, ...] | None = None):
-    """Yield (buf, start, end) for each non-empty line, skipping files missing required bytes."""
+@contextmanager
+def _open_buffer(path: Path):
     with path.open("rb") as stream:
         try:
             size = os.fstat(stream.fileno()).st_size
             if size == 0:
+                yield b"", 0
                 return
             mm = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
         except (OSError, ValueError):
             raw = stream.read()
-            if not raw or (required and not any(req in raw for req in required)):
-                return
-            pos, total = 0, len(raw)
-            while pos < total:
-                nl = raw.find(b"\n", pos)
-                end = total if nl == -1 else nl
-                if end - pos > 2:
-                    yield raw, pos, end
-                pos = end + 1
+            yield raw, len(raw)
             return
         with mm:
-            if required and not any(mm.find(req) != -1 for req in required):
-                return
-            pos = 0
-            while pos < size:
-                nl = mm.find(b"\n", pos)
-                end = size if nl == -1 else nl
-                if end - pos > 2:
-                    yield mm, pos, end
-                pos = end + 1
+            yield mm, size
+
+
+def _iter_lines(buf: mmap.mmap | bytes, size: int, required: tuple[bytes, ...]):
+    """Yield (start, end) for each non-empty line, skipping buffers missing required bytes."""
+    if size == 0 or not any(buf.find(req) != -1 for req in required):
+        return
+    pos = 0
+    while pos < size:
+        nl = buf.find(b"\n", pos)
+        end = size if nl == -1 else nl
+        if end - pos > 2:
+            yield pos, end
+        pos = end + 1
 
 
 def _record_skill(names: list[str], raw_name: str | None) -> None:
@@ -146,30 +145,31 @@ def loaded_skills(log: Path) -> list[str]:
     # Workflow agents log one level deeper, under subagents/workflows/<run>/.
     for path in [log, *sorted(log.with_suffix("").glob("subagents/**/*.jsonl"))]:
         calls: dict[str, str] = {}
-        for buf, pos, end in _iter_lines_mmap(path, required=CLAUDE_REQUIRED):
-            if buf[pos:pos + 21].startswith((b'{"type":"api-request', b'{"type": "api-request')):
-                continue
-            if (
-                buf.find(b'"Skill"', pos, end) == -1
-                and buf.find(b"Base directory for this skill: ", pos, end) == -1
-                and not (calls and buf.find(b'"tool_result"', pos, end) != -1)
-            ):
-                continue
-            record = _parse_json_dict(buf[pos:end])
-            if record is None or record.get("type") not in ("user", "assistant"):
-                continue
-            content = (record.get("message") or {}).get("content")
-            for block in content if isinstance(content, list) else []:
-                name = None
-                if block.get("type") == "tool_use" and block.get("name") == "Skill":
-                    calls[block.get("id")] = str(block.get("input", {}).get("skill", ""))
-                # The result's text differs by skill kind (launched, forked), but only a
-                # failed call (denied, unknown, setup command failed) sets is_error.
-                elif block.get("type") == "tool_result" and not block.get("is_error"):
-                    name = calls.get(block.get("tool_use_id"))
-                elif block.get("type") == "text" and record.get("isMeta") and block.get("text", "").startswith(LOADED):
-                    name = _normalize_skill_path(block["text"][len(LOADED):].split("\n", 1)[0]).name
-                _record_skill(names, name)
+        with _open_buffer(path) as (buf, size):
+            for pos, end in _iter_lines(buf, size, CLAUDE_REQUIRED):
+                if buf[pos:pos + 21].startswith((b'{"type":"api-request', b'{"type": "api-request')):
+                    continue
+                if (
+                    buf.find(b'"Skill"', pos, end) == -1
+                    and buf.find(b"Base directory for this skill: ", pos, end) == -1
+                    and not (calls and buf.find(b'"tool_result"', pos, end) != -1)
+                ):
+                    continue
+                record = _parse_json_dict(buf[pos:end])
+                if record is None or record.get("type") not in ("user", "assistant"):
+                    continue
+                content = (record.get("message") or {}).get("content")
+                for block in content if isinstance(content, list) else []:
+                    name = None
+                    if block.get("type") == "tool_use" and block.get("name") == "Skill":
+                        calls[block.get("id")] = str(block.get("input", {}).get("skill", ""))
+                    # The result's text differs by skill kind (launched, forked), but only a
+                    # failed call (denied, unknown, setup command failed) sets is_error.
+                    elif block.get("type") == "tool_result" and not block.get("is_error"):
+                        name = calls.get(block.get("tool_use_id"))
+                    elif block.get("type") == "text" and record.get("isMeta") and block.get("text", "").startswith(LOADED):
+                        name = _normalize_skill_path(block["text"][len(LOADED):].split("\n", 1)[0]).name
+                    _record_skill(names, name)
     return names
 
 
@@ -204,67 +204,42 @@ def _read_ag_interesting(path: Path) -> tuple[list[dict], dict[int, dict]]:
     generic_spans: list[tuple[int | None, int, int]] = []
     needed_steps: set[int] = set()
     generics_by_step: dict[int, dict] = {}
-    with path.open("rb") as stream:
-        try:
-            size = os.fstat(stream.fileno()).st_size
-            if size == 0:
-                return [], {}
-            mm = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
-            buf: mmap.mmap | bytes = mm
-            ctx = mm
-        except (OSError, ValueError):
-            raw = stream.read()
-            if not raw:
-                return [], {}
-            size = len(raw)
-            buf = raw
-            ctx = None
-        try:
-            if not any(buf.find(req) != -1 for req in AG_REQUIRED):
-                return [], {}
-            pos = 0
-            while pos < size:
-                nl = buf.find(b"\n", pos)
-                end = size if nl == -1 else nl
-                if end - pos > 2:
+    with _open_buffer(path) as (buf, size):
+        for pos, end in _iter_lines(buf, size, AG_REQUIRED):
+            if (
+                (buf.find(b'"USER_INPUT"', pos, end) != -1 and buf.find(b"<SKILL>", pos, end) != -1)
+                or (
+                    buf.find(b'"PLANNER_RESPONSE"', pos, end) != -1
+                    and (buf.find(b"SKILL.md", pos, end) != -1 or buf.find(b'"invoke_subagent"', pos, end) != -1)
+                )
+            ):
+                rec = _parse_json_dict(buf[pos:end])
+                if rec is not None:
+                    interesting.append(rec)
+                    step_index = rec.get("step_index")
                     if (
-                        (buf.find(b'"USER_INPUT"', pos, end) != -1 and buf.find(b"<SKILL>", pos, end) != -1)
-                        or (
-                            buf.find(b'"PLANNER_RESPONSE"', pos, end) != -1
-                            and (buf.find(b"SKILL.md", pos, end) != -1 or buf.find(b'"invoke_subagent"', pos, end) != -1)
-                        )
+                        rec.get("type") == "PLANNER_RESPONSE"
+                        and isinstance(step_index, int)
+                        and not isinstance(step_index, bool)
                     ):
-                        rec = _parse_json_dict(buf[pos:end])
-                        if rec is not None:
-                            interesting.append(rec)
-                            step_index = rec.get("step_index")
-                            if (
-                                rec.get("type") == "PLANNER_RESPONSE"
-                                and isinstance(step_index, int)
-                                and not isinstance(step_index, bool)
-                            ):
-                                for offset, _ in enumerate(rec.get("tool_calls") or [], start=1):
-                                    needed_steps.add(step_index + offset)
-                    elif buf.find(b'"GENERIC"', pos, end) != -1:
-                        match = STEP_INDEX_RE.search(buf, pos, end)
-                        step = int(match.group(1)) if match else None
-                        generic_spans.append((step, pos, end))
-                pos = end + 1
+                        for offset, _ in enumerate(rec.get("tool_calls") or [], start=1):
+                            needed_steps.add(step_index + offset)
+            elif buf.find(b'"GENERIC"', pos, end) != -1:
+                match = STEP_INDEX_RE.search(buf, pos, end)
+                step = int(match.group(1)) if match else None
+                generic_spans.append((step, pos, end))
 
-            for step, start, stop in generic_spans:
-                if step is not None and step not in needed_steps:
-                    continue
-                rec = _parse_json_dict(buf[start:stop])
-                if (
-                    rec is not None
-                    and rec.get("type") == "GENERIC"
-                    and isinstance(rec.get("step_index"), int)
-                    and not isinstance(rec.get("step_index"), bool)
-                ):
-                    generics_by_step[rec["step_index"]] = rec
-        finally:
-            if ctx is not None:
-                ctx.close()
+        for step, start, stop in generic_spans:
+            if step is not None and step not in needed_steps:
+                continue
+            rec = _parse_json_dict(buf[start:stop])
+            if (
+                rec is not None
+                and rec.get("type") == "GENERIC"
+                and isinstance(rec.get("step_index"), int)
+                and not isinstance(rec.get("step_index"), bool)
+            ):
+                generics_by_step[rec["step_index"]] = rec
     return interesting, generics_by_step
 
 
